@@ -8,7 +8,7 @@ enum Action:Equatable {
     case motion(Int,Int,Bool), scroll(Int,Bool), click(Gesture), key(Key), window(String)
     case show(OverlayMode), number(Int,Gesture), target(String,Gesture), relative(String,Gesture)
     case launch(String), website(String), type(String,Bool), learn(String,String)
-    case pdf(Int)
+    case pdf(Int), comments
 }
 
 struct Parser {
@@ -51,6 +51,14 @@ struct Parser {
         default:return nil
         }
     }
+    static func corrected(_ raw:String,numbered:Bool,moving:Bool,french:Bool) -> String {
+        let s=clean(raw)
+        if french,let localized=translations[s] {return localized}
+        if moving && ["stock","stock stock","that's the one","halt","stopped","stop it","and stop","please stop"].contains(s) {return "stop"}
+        if numbered,let digit=["too":"two","to":"two","for":"four","won":"one","ate":"eight","tree":"three"][s] {return digit}
+        return raw
+    }
+    static let translations=["arrete":"stop","annuler":"cancel","stoppe":"stop","pause ecoute":"pause listening","arrete d'ecouter":"pause listening","clique":"click","double clic":"double click","clic droit":"right click","affiche la grille":"show grid","montre la grille":"show grid","affiche les numeros":"show numbers","montre les boutons":"show buttons","retour":"back","plein ecran":"full screen","plus vite":"faster","moins vite":"slower","defile vers le bas":"scroll down","defile vers le haut":"scroll up","ouvre safari":"open safari","a gauche":"move left","a droite":"move right","un":"one","deux":"two","trois":"three","quatre":"four","cinq":"five","six":"six","sept":"seven","huit":"eight","neuf":"nine"]
     static func parse(_ raw:String, aliases:[String:String] = [:]) -> [Action] {
         var s = clean(raw)
         guard !s.isEmpty,s.count<=500 else { return [] }
@@ -70,6 +78,8 @@ struct Parser {
             return []
         }
         if let alias = aliases[s] {s = clean(alias)}
+        if s=="showgrid" {s="show grid"}
+        if s=="showlinks" {s="show links"}
         return plan(s)
     }
     static func plan(_ s:String) -> [Action] {
@@ -95,21 +105,22 @@ struct Parser {
         if let mode = displays[s] {return .show(mode)}
         switch s {
         case "enter full screen": return .key(.fullscreen)
-        case "click","left click":return .click(.single)
-        case "double click":return .click(.double)
-        case "right click":return .click(.secondary)
+        case "click","clic","left click":return .click(.single)
+        case "double click","double clic":return .click(.double)
+        case "right click","right clic":return .click(.secondary)
         case "drag this","start dragging":return .click(.drag)
         case "drop","drop it here","drop here":return .drop
         case "keep going","continue":return .resume
         case "faster","speed up":return .speed(1.5)
-        case "slower","slow down":return .speed(0.67)
+        case "slower","slow down","slow":return .speed(0.67)
         case "half speed":return .speed(0.5)
         case "precision mode":return .precision(true)
         case "normal speed","normal mode":return .precision(false)
         case "again","same thing","do that again":return .repeatLast(1)
         case "do that twice":return .repeatLast(2)
         case "a little further","go a little further","a bit further":return .relative("further",.single)
-        case "start scrolling","scroll","scroll down","keep scrolling","scroll down to the comments":return .scroll(1,false)
+        case "start scrolling","scroll","scroll down","keep scrolling":return .scroll(1,false)
+        case "scroll down to the comments","scroll to comments","scroll to the comments":return .comments
         case "scroll up":return .scroll(-1,false)
         case "scroll down a little":return .scroll(1,true)
         case "scroll up a little":return .scroll(-1,true)
@@ -123,6 +134,8 @@ struct Parser {
         for word in ["move ","go ","diagonally ","slightly ","to the "] where dir.hasPrefix(word) {dir = String(dir.dropFirst(word.count))}
         let small = s.contains("slightly") || dir.hasSuffix(" a little")
         if dir.hasSuffix(" a little") {dir = String(dir.dropLast(9))}
+        if dir=="upright" {dir="up right"}
+        if dir=="downright" {dir="down right"}
         if let (x,y) = directions[dir] {return .motion(x,y,small)}
         for prefix in ["search for ","type ","enter text "] where s.hasPrefix(prefix) {
             let text = String(s.dropFirst(prefix.count))
@@ -131,7 +144,7 @@ struct Parser {
         }
         for prefix in ["open ","go to ","switch to ","launch "] where s.hasPrefix(prefix) {
             let name = String(s.dropFirst(prefix.count))
-            if apps.contains(name) {return .launch(name)}
+            if apps.contains(name) {return .launch(name=="text edit" ? "textedit":name)}
             if let site = sites[name] {return .website(site)}
             let domain = name.replacingOccurrences(of:" dot ",with:".")
             if domain.range(of:#"^(?:[a-z0-9][a-z0-9-]*\.)+[a-z]{2,20}$"#,options:.regularExpression) != nil {return .website(domain)}
@@ -148,12 +161,13 @@ struct Parser {
         }
         if q.hasPrefix("the ") {q = String(q.dropFirst(4))}
         if let n = number(q) {return .number(n,g)}
-        if ["other one","one below","one above","left one","right one","second one","first one","that button again","it","that","that channel"].contains(q) {return .relative(q,g)}
+        if (["other one","one below","one above","left one","right one","second one","first one","that button again"].contains(q) || explicit && ["it","that","that channel"].contains(q)) {return .relative(q,g)}
         guard explicit,!q.isEmpty,q.count<96,!sensitive(q) else {return nil}
         return .target(q,g)
     }
     static func sensitive(_ text:String) -> Bool {
         let s = clean(text)
+        if s.range(of:#"(^| )[0-9]{4,8}( |$)"#,options:.regularExpression) != nil {return true}
         return ["password","passcode","credential","verification code","one time","security code","authentication","two factor","credit card","pin code","recovery key","otp","sign in","log in"].contains(where:s.contains)
     }
 }

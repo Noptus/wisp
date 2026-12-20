@@ -28,6 +28,9 @@ struct Approval {
     var choices=[Target](), page=0, choiceGesture=Gesture.single
     var history=[Target](), candidates=[Target](), items=[Target]()
     var last:Action?, movement:Action?
+    var memory=SessionMemory()
+    var scene:SceneKey?
+    var context=Context()
     var pending:Approval?
     var owner:pid_t = -1
     var previousApp:NSRunningApplication?
@@ -38,6 +41,8 @@ struct Approval {
     var busyVision=false
     var visionExpiry:Task<Void,Never>?
     var snap:Target?
+    private var expiry:Task<Void,Never>?
+    private var confirmationExpiry:Task<Void,Never>?
     let defaults=UserDefaults.standard
     var automation:Bool {running || motor.active || pending != nil || !grid.isEmpty || !choices.isEmpty}
     init() {
@@ -53,9 +58,25 @@ struct Approval {
     func resetSelection() {
         grid=[];choices=[];page=0;pending=nil;snap=nil;overlay.clear()
     }
+    func storeScene() {
+        context.movement=movement;context.previous=last;context.speed=motor.scale
+        memory.save(context,for:scene)
+    }
+    func activateScene(_ key:SceneKey?) {
+        guard key != scene || now()-context.touched>memory.expiry else {return}
+        if scene != key { storeScene() }
+        scene=key;context=memory.restore(key)
+        if key != nil && context.recent.isEmpty && context.movement==nil && movement != nil {
+            context.movement=movement;context.previous=last;context.speed=motor.scale
+        }
+        movement=context.movement;last=context.previous;motor.scale=context.speed
+        resetSelection();items=[];history=[];candidates=[]
+        Task {await index.clear()}
+    }
     func changedApp(_ app:NSRunningApplication?) {
         if owner != front {
             if motor.active {motor.stop()}
+            storeScene();scene=nil;context=Context();motor.scale=1
             owner=front
             previousApp=app
             history=[];candidates=[];items=[];last=nil;movement=nil
@@ -72,7 +93,8 @@ struct Approval {
         if clear {resetSelection()}
     }
     func forget() {
-        cancel();last=nil;movement=nil;history=[];items=[];candidates=[]
+        expiry?.cancel();confirmationExpiry?.cancel()
+        cancel();last=nil;movement=nil;history=[];items=[];candidates=[];context=Context();scene=nil;memory=SessionMemory();motor.scale=1;usage=[:]
         Task {await index.clear()}
     }
     func highlight(_ t:Target,brief:Bool) {overlay.draw([Badge(rect:t.rect,number:nil)],brief:brief)}
@@ -88,10 +110,15 @@ struct Approval {
         }
     }
     func accept(_ transcript:String,aliases:[String:String]) {
+        expiry?.cancel()
+        expiry=Task { [weak self] in
+            try? await Task.sleep(nanoseconds:120_000_000_000)
+            if !Task.isCancelled {self?.forget()}
+        }
         let start=now()
         let plan=Parser.parse(transcript,aliases:aliases)
         preview?.cancel()
-        guard !plan.isEmpty else {pending=nil;notify("Try again","Say Show Grid for precise control");return}
+        guard !plan.isEmpty else {if pending != nil {resetSelection()};notify("Try again","Say Show Grid for precise control");return}
         if plan == [.pause] {pause();return}
         if plan == [.stop] {
             let landing=snap
@@ -104,7 +131,10 @@ struct Approval {
             notify("Stopped","");return
         }
         guard AXIsProcessTrusted() else {notify("Accessibility needed","Open WhisperMouse settings");return}
-        if plan != [.confirm] {pending=nil}
+        if case let .speed(f)=plan.first,plan.count==1,motor.active {
+            motor.scale=min(4,max(0.1,motor.scale*f));notify("Speed","\(Int(motor.scale*100))%");return
+        }
+        if plan != [.confirm] && pending != nil {resetSelection()}
         serial+=1;let current=serial
         work?.cancel()
         if busyVision {ground.cancel();busyVision=false}
@@ -115,13 +145,24 @@ struct Approval {
             defer {if current==serial {running=false;report((now()-start)*1000)}}
             do {
                 guard expected==front else {throw Fault("App changed")}
+                var expectedApp=expected
                 for (i,step) in plan.enumerated() {
                     try Task.checkCancellation()
                     if i>0 {try await Task.sleep(nanoseconds:220_000_000)}
+                    guard expectedApp==front else {throw Fault("App changed")}
+                    if step.needsScene && !(step.isGridAction && !grid.isEmpty) {
+                        let key=await background {SceneKey.read(expectedApp)}
+                        try Task.checkCancellation()
+                        guard expectedApp==front else {throw Fault("App changed")}
+                        activateScene(key)
+                    }
                     guard AX.allowed(front) || step.isNavigation else {throw Fault("Protected app")}
                     try await execute(step)
-                    if pending != nil || !choices.isEmpty {break}
+                    try Task.checkCancellation()
+                    if step.isNavigation {expectedApp=front}
                     if step.replayable {last=step}
+                    context.touched=now()
+                    if pending != nil || !choices.isEmpty {break}
                     usage[step.category,default:0]+=1
                 }
             } catch {
@@ -175,6 +216,22 @@ struct Approval {
                 preview=Task {if let fresh=try? await index.list(pid),!Task.isCancelled,pid==front {items=fresh}}
             }
             motor.begin(x,y,0,small);movement = .motion(x,y,false)
+        case .comments:
+            resetSelection()
+            let version=serial
+            let deadline=now()+9
+            defer {if version==serial {motor.stop()}}
+            while now()<deadline {
+                try Task.checkCancellation()
+                guard pid==front else {throw Fault("App changed")}
+                let found=await background {AX.commentsVisible(pid)}
+                try Task.checkCancellation()
+                guard pid==front else {throw Fault("App changed")}
+                if found {notify("Comments","");return}
+                if !motor.active {motor.begin(0,0,1,false);movement = .scroll(1,false)}
+                try await Task.sleep(nanoseconds:220_000_000)
+            }
+            throw Fault("Comments not found")
         case let .scroll(direction,small):
             resetSelection();motor.begin(0,0,direction,small);movement = .scroll(direction,false)
             await index.clear()
@@ -191,6 +248,7 @@ struct Approval {
                 request(.close(w),pid,"Close tab")
             } else {
                 if [.back,.forward,.refresh,.next,.previous,.newTab,.address,.skip,.rewind].contains(key) && !browser(pid) {throw Fault("Use a browser for this command")}
+                if key == .back {context.back()}
                 Motor.key(key,pid:pid)
             }
             await index.clear()
@@ -224,7 +282,7 @@ struct Approval {
                 guard n<=9,grid.count<7 else {throw Fault("Choose 1 to 9, or click")}
                 let tile=r.cell(n);grid.append(tile);motor.move(to:tile.center);drawGrid()
             } else {
-                guard n<=min(24,choices.count-page) else {throw Fault("Say Show Numbers first")}
+                guard page<=choices.count,n<=min(24,choices.count-page) else {throw Fault("Say Show Numbers first")}
                 let item=choices[page+n-1],gesture=g == .single ? choiceGesture:g
                 resetSelection()
                 try await hit(item,item.rect.center,gesture)
@@ -246,25 +304,27 @@ struct Approval {
                 }
                 return
             }
-            let pool=candidates.isEmpty ? items:candidates
-            var pick=history.last
-            switch q {
-            case "first one":pick=pool.first
-            case "second one":pick=pool.dropFirst().first
-            case "left one" where !choices.isEmpty,"right one" where !choices.isEmpty:pick=q=="left one" ? pool.min{$0.rect.midX<$1.rect.midX}:pool.max{$0.rect.midX<$1.rect.midX}
-            case "other one","one below","one above","right one","left one":
-                if let t=pick {
-                    pick=Ranking.neighbor(q,from:t,items:q=="other one" && pool.count>1 ? pool:items)
-                }
-            default:break
-            }
-            guard let t=pick,t.pid==pid else {throw Fault("Show Numbers to pick a target")}
+            let fresh=try await index.list(pid,refresh:true)
+            try Task.checkCancellation()
+            guard pid==front else {throw Fault("App changed")}
+            let result:[Target]
+            if !choices.isEmpty && ["left one","right one"].contains(q) {
+                let sorted=choices.sorted{$0.rect.midX<$1.rect.midX}
+                let pick=q=="left one" ? sorted.first:sorted.last
+                result=pick.map{Bookmark($0).reacquire(fresh)} ?? []
+            } else {result=context.resolve(q,in:fresh)}
             resetSelection()
-            try await hit(t,t.rect.center,g)
+            if result.count==1,let t=result.first {try await hit(t,t.rect.center,g)}
+            else {try choose(result,g)}
         }
     }
     func request(_ op:Pending,_ pid:pid_t,_ title:String) {
         pending=Approval(pid:pid,operation:op)
+        confirmationExpiry?.cancel()
+        confirmationExpiry=Task { [weak self] in
+            try? await Task.sleep(nanoseconds:12_000_000_000)
+            if !Task.isCancelled,let self,self.pending != nil {self.resetSelection();self.notify("Expired","Choose again")}
+        }
         notify("Say “confirm action”",title)
     }
     func checked(_ t:Target,_ p:CGPoint) async -> Bool {
@@ -286,7 +346,7 @@ struct Approval {
         try Task.checkCancellation()
         guard t.pid==front else {throw Fault("App changed")}
         motor.click(g,at:p)
-        history=Array((history+[t]).suffix(6))
+        context.record(t,ordered:candidates);history=Array((history+[t]).suffix(6))
         highlight(t,brief:true)
         await index.clear()
     }
@@ -324,6 +384,7 @@ struct Approval {
     }
     func choose(_ found:[Target],_ g:Gesture) throws {
         guard !found.isEmpty else {throw Fault("No matches. Say Show Grid.")}
+        context.alternatives=found.prefix(64).map(Bookmark.init)
         candidates=found;choices=found;choiceGesture=g;page=0;drawNumbers()
     }
     func drawNumbers() {
@@ -354,7 +415,7 @@ struct Approval {
         }
         try Task.checkCancellation()
         guard front==pid else {return}
-        candidates=found
+        candidates=Ranking.ordinal(q,list)?.1 ?? found
         if found.count==1,let item=found.first {try await hit(item,item.rect.center,g)}
         else {try choose(found,g)}
     }
@@ -406,6 +467,15 @@ struct Approval {
     }
 }
 extension Action {
+    var isGridAction:Bool {
+        switch self {case .number,.click,.show(.parent),.show(.hide):return true;default:return false}
+    }
+    var needsScene:Bool {
+        switch self {
+        case .target,.relative,.number,.confirm,.click,.key(.back),.key(.forward),.show,.type,.learn,.key(.close),.resume,.repeatLast:return true
+        default:return false
+        }
+    }
     var isNavigation:Bool {
         switch self {case .launch,.website,.show,.key(.switchApp):return true;default:return false}
     }

@@ -13,7 +13,6 @@
  <key>LSMinimumSystemVersion</key><string>14.0</string>
  <key>LSUIElement</key><true/>
  <key>NSMicrophoneUsageDescription</key><string>Recognize spoken commands on this Mac while you hold the shortcut or run a conversation.</string>
- <key>NSAudioCaptureUsageDescription</key><string>WhisperMouse only uses the microphone for local commands.</string>
  <key>NSHighResolutionCapable</key><true/>
 </dict>
 </plist>

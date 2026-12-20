@@ -12,6 +12,7 @@ import ServiceManagement
     private var worker:Task<Void,Never>?
     private var preload:Task<Void,Never>?
     private var timeout:Timer?
+    private var exitSignal:DispatchSourceSignal?
     private var pressure:DispatchSourceMemoryPressure?
     private var session=0
     private var lastSpeech=now()
@@ -35,6 +36,12 @@ import ServiceManagement
     @Published var detail=""
     @Published var heard=""
     @Published var timing=""
+    @Published var micStatus=""
+    @Published var recognizerTiming=""
+    @Published var lastFinal=""
+    private var micStart=0.0
+    private var firstFrame=false
+    private var lastMeter=0.0
     @Published var hotkeysReady=true
     @Published var permission=false
     @Published var microphone=false
@@ -51,7 +58,7 @@ import ServiceManagement
     @Published var settingsError=""
     var started=now()
     func applicationDidFinishLaunching(_ notification:Notification) {
-        prefs.register(defaults:["speed":440.0,"scroll":300.0,"ramp":0.36,"silence":320.0,"timeout":180.0,"transcript":true,"tdt":true])
+        prefs.register(defaults:["speed":440.0,"scroll":300.0,"ramp":0.36,"silence":320.0,"timeout":180.0,"transcript":true,"tdt":true,"adaptive":true,"threshold":0.0015])
         aliases=prefs.dictionary(forKey:"aliases") as? [String:String] ?? [:]
         item=NSStatusBar.system.statusItem(withLength:NSStatusItem.variableLength)
         item.menu=NSMenu();item.menu?.delegate=self
@@ -69,7 +76,7 @@ import ServiceManagement
         }
         keys.takeover={ [weak self] in
             guard let self else {return}
-            if self.live || self.engine.automation || self.worker != nil {self.halt()}
+            if !self.practice && (self.live || self.engine.automation || self.worker != nil) {self.halt()}
         }
         engine.notify={ [weak self] s,d in self?.show(s,d) }
         engine.pause={ [weak self] in self?.halt() }
@@ -95,6 +102,10 @@ import ServiceManagement
             if !self.live && self.worker==nil {self.unload()}
         }
         pressure?.resume()
+        signal(SIGTERM,SIG_IGN)
+        exitSignal=DispatchSource.makeSignalSource(signal:SIGTERM,queue:.main)
+        exitSignal?.setEventHandler {NSApp.terminate(nil)}
+        exitSignal?.resume()
         load()
         if !prefs.bool(forKey:"introduced") || args.contains("--settings") {
             settings();prefs.set(true,forKey:"introduced")
@@ -226,10 +237,11 @@ import ServiceManagement
     }
     func begin(_ conversation:Bool) {
         guard hotkeysReady else {show("Shortcut conflict","Check settings");return}
-        if live {halt()}
+        if live {halt();pressed = !conversation}
         guard AVCaptureDevice.authorizationStatus(for:.audio) == .authorized else {settings();requestMic();return}
         guard let stream,ready else {if !busy {load()};show("Preparing speech","Try again when ready");return}
         if !practice && !AXIsProcessTrusted() {settings();show("Enable Accessibility","Or try practice mode");return}
+        if !practice && !permission {diagnose()}
         if !practice && NSApp.isActive {window?.orderOut(nil);NSApp.hide(nil)}
         engine.motor.speed=prefs.double(forKey:"speed")
         engine.motor.scrollSpeed=prefs.double(forKey:"scroll")
@@ -243,23 +255,35 @@ import ServiceManagement
         lastSpeech=now();lastMic=now();level=0
         icon();show("Starting microphone",conversation ? "Conversation":"Hold to talk")
         let silence=Int(prefs.double(forKey:"silence"))
+        let adaptive=prefs.bool(forKey:"adaptive")
+        let threshold=Float(prefs.double(forKey:"threshold"))
+        micStart=now();firstFrame=false;micStatus="Starting microphone…";lastFinal="";lastMeter=0
         input.start(uid)
         worker=Task.detached(priority:.userInitiated) { [weak self] in
             await prior?.value
             if Task.isCancelled {return}
             await stream.reset()
             let decoder=StreamDecoder(stream,continuous:conversation,ms:silence)
-            decoder.finalizer=finalizer
+            decoder.finalizer=finalizer;decoder.adaptive=adaptive;decoder.voiceThreshold=threshold
             do {
                 var lastMeter=0.0, previous=""
-                for try await pcm in input.frames {
+                var buffer=[Float]()
+                for try await frame in input.frames {
                     try Task.checkCancellation()
-                    let final=try await decoder.feed(pcm)
-                    if decoder.text != previous || now()-lastMeter>0.08 || final != nil {
-                        lastMeter=now();previous=decoder.text
-                        await self?.receive(version,decoder.text,Double(decoder.level),final)
+                    // Process predictable 20 ms frames even when Bluetooth delivers larger packets.
+                    if now()-frame.arrival>1 {throw Fault("Microphone fell behind. Please restart.")}
+                    buffer+=frame.samples
+                    while buffer.count>=320 {
+                        let pcm=Array(buffer.prefix(320))
+                        buffer.removeFirst(320)
+                        let final=try await decoder.feed(pcm)
+                        if decoder.text != previous || now()-lastMeter>0.09 || final != nil {
+                            lastMeter=now();previous=decoder.text
+                            await self?.receive(version,decoder.text,Double(decoder.level),final,frame.lag,decoder.lastPause,decoder.lastFlush)
+                        }
                     }
                 }
+                if !buffer.isEmpty && !conversation {_ = try await decoder.feed(buffer)}
                 try Task.checkCancellation()
                 let result = conversation ? "":try await decoder.finalize()
                 await self?.finished(version,result,nil)
@@ -272,16 +296,25 @@ import ServiceManagement
             Task { @MainActor in
                 guard let self,self.live else {return}
                 if now()-self.lastSpeech>self.prefs.double(forKey:"timeout") || now()-self.lastMic>6 {
-                    self.halt();self.show("Paused","Session timed out")
+                    self.halt();self.micStatus="Input or speech timed out";self.show("Paused","Session timed out")
                 }
             }
         }
     }
-    func receive(_ version:Int,_ partial:String,_ amplitude:Double,_ final:String?) {
+    func receive(_ version:Int,_ partial:String,_ amplitude:Double,_ final:String?,_ lag:Double,_ pause:Double,_ flush:Double) {
         guard version==session else {return}
         lastMic=now();level=amplitude
+        if !firstFrame {
+            firstFrame=true
+            micStatus=String(format:"Input ready in %.0f ms",(now()-micStart)*1000)
+        }
+        if now()-lastMeter>0.3 {
+            lastMeter=now()
+            micStatus=String(format:"%.0f dB  ·  capture %.0f ms",20*log10(max(level,0.000001)),lag)
+        }
+        if final != nil {recognizerTiming=String(format:"%.0f ms pause  ·  %.0f ms recognition",pause,flush)}
         if let final {
-            if !final.isEmpty && !suppressFinal {route(final)}
+            if !final.isEmpty && (!suppressFinal || Parser.interrupt(Parser.clean(final)) == .pause) {route(final)}
             suppressFinal=false
         } else if !partial.isEmpty && heard != partial {
             heard=partial;lastSpeech=now()
@@ -292,16 +325,18 @@ import ServiceManagement
             } else if !practice {engine.partial(partial)}
         }
         if state=="Starting microphone" || (now()>messageUntil && engine.pending==nil) {state=practice ? "Practice":"Listening";detail=""}
-        if !partial.isEmpty && prefs.bool(forKey:"transcript") && engine.pending==nil {detail=partial}
+        if now()>messageUntil && !partial.isEmpty && prefs.bool(forKey:"transcript") && engine.pending==nil {detail=partial}
         if live && now()-lastHUD>0.075 {refreshHUD()}
     }
-    func route(_ raw:String) {
-        heard=raw;lastSpeech=now()
+    func route(_ text:String) {
+        let raw=Parser.corrected(text,numbered:!engine.grid.isEmpty || !engine.choices.isEmpty || practice && practiceStep==1,moving:engine.motor.active,french:prefs.bool(forKey:"french"))
+        heard=text;lastFinal=text;lastSpeech=now()
         if practice {
             let command=Parser.parse(raw,aliases:aliases)
             let steps:[[Action]]=[[.show(.grid)],[.number(6,.single)],[.stop]]
             if practiceStep<steps.count && command==steps[practiceStep] {practiceStep+=1}
-            show(command.isEmpty ? "Try again":"Practice",prefs.bool(forKey:"transcript") ? raw:"Recognized")
+            if command == [.pause] {halt();return}
+            show(command.isEmpty ? "Try again":"Practice",prefs.bool(forKey:"transcript") ? text:"Recognized")
             return
         }
         show("Acting",prefs.bool(forKey:"transcript") ? raw:"")
@@ -310,13 +345,14 @@ import ServiceManagement
     func finished(_ version:Int,_ final:String,_ failure:String?) {
         guard version==session else {return}
         mic?.stop();mic=nil;worker=nil;timeout?.invalidate();live=false;icon()
-        if let failure {engine.cancel();show("Paused",failure)}
-        else if !final.isEmpty && !suppressFinal {route(final)}
+        if let failure {micStatus=failure;engine.cancel();show("Paused",failure)}
+        else if !firstFrame {micStatus="Input wasn’t ready. Wait for Listening, then speak.";show("Try again",micStatus)}
+        else if !final.isEmpty && (!suppressFinal || Parser.interrupt(Parser.clean(final)) == .pause) {route(final)}
         else {show("Ready",suppressFinal ? "Stopped":"No speech detected")}
     }
     func release() {
         guard live else {return}
-        mic?.stop();timeout?.invalidate()
+        mic?.stop(tail:0.105);timeout?.invalidate()
         show("Finishing","")
     }
     @objc func halt() {
@@ -327,7 +363,7 @@ import ServiceManagement
             Task {await ending.value;if v==session {worker=nil}}
         }
         mic?.stop();mic=nil;timeout?.invalidate()
-        live=false;continuous=false;pressed=false;heard="";level=0
+        live=false;continuous=false;pressed=false;heard="";level=0;lastFinal="";micStatus=""
         icon();show("Paused","")
     }
 }

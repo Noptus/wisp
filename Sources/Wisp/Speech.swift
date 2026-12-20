@@ -37,8 +37,8 @@ enum Models {
         }
         report(1)
     }
-    static func tdt() async throws -> AsrManager {
-        let models = try AsrModels.loadLocal(from:home.appendingPathComponent("tdt"))
+    static func tdt(english:Bool=false) async throws -> AsrManager {
+        let models = try AsrModels.loadLocal(from:home.appendingPathComponent(english ? "v2":"tdt"),version:english ? .v2:.v3)
         let manager = AsrManager(models:models)
         var state = try TdtDecoderState()
         _ = try await manager.transcribe([Float](repeating:0,count:16000),decoderState:&state)
@@ -60,8 +60,13 @@ final class Microphone: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
     private let queue = DispatchQueue(label:"wisp.mic",qos:.userInteractive)
     private let session = AVCaptureSession()
     private let output = AVCaptureAudioDataOutput()
-    private let pipe: AsyncThrowingStream<[Float],Error>.Continuation
-    let frames: AsyncThrowingStream<[Float],Error>
+    struct Frame {
+        let samples:[Float]
+        let arrival:Double
+        let lag:Double
+    }
+    private let pipe: AsyncThrowingStream<Frame,Error>.Continuation
+    let frames: AsyncThrowingStream<Frame,Error>
     override init() {
         (frames,pipe) = AsyncThrowingStream.makeStream(bufferingPolicy:.bufferingOldest(100))
         super.init()
@@ -89,8 +94,8 @@ final class Microphone: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
             } catch { pipe.finish(throwing:error) }
         }
     }
-    func stop() {
-        queue.async { [self] in
+    func stop(tail:Double=0) {
+        queue.asyncAfter(deadline:.now()+tail) { [self] in
             output.setSampleBufferDelegate(nil,queue:nil)
             pipe.finish()
             session.stopRunning()
@@ -102,12 +107,14 @@ final class Microphone: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
             pipe.finish(throwing:Fault("Unsupported microphone format"))
             return
         }
+        guard sample.numSamples>0 else {return}
+        let lag=CMClockGetTime(CMClockGetHostTimeClock()).seconds-sample.presentationTimeStamp.seconds-Double(sample.numSamples)/16000
         var pcm = [Float](repeating:0,count:sample.numSamples)
         let result = pcm.withUnsafeMutableBytes { raw in
             CMBlockBufferCopyDataBytes(buffer,atOffset:0,dataLength:raw.count,destination:raw.baseAddress!)
         }
         if result != noErr { pipe.finish(throwing:Fault("Mic disconnected")) }
-        else if case .dropped = pipe.yield(pcm) { pipe.finish(throwing:Fault("Mic fell behind. Restart listening.")) }
+        else if case .dropped = pipe.yield(Frame(samples:pcm,arrival:now(),lag:lag*1000)) { pipe.finish(throwing:Fault("Mic fell behind. Restart listening.")) }
     }
 }
 
@@ -116,6 +123,43 @@ final class StreamDecoder {
     let model: StreamingEouAsrManager
     let pause: Int
     let continuous: Bool
+    var adaptive=true
+    var voiceThreshold:Float=0.0015
+    var lastFlush=0.0
+    var lastPause=0.0
+    var lastPartial=0.0
+    var firstVoice=0.0
+    
+    var lastVoice=0.0
+    var speechEnergy:Float=0
+    var energyWindow=[Float]()
+    var draft:String?
+    var decodeMs=0.0
+    var endpoint:Int {
+        guard adaptive else {return pause}
+        let candidate=Parser.clean(draft ?? text)
+        let plan=Parser.parse(candidate)
+        // Protect unfinished phrases such as “click ... twelve” and “pause ... listening”.
+        if ["show","go","open","move","select","scroll","double","right","search","search for","go to","click","click the","pause","type","when i say"].contains(candidate)
+            || candidate.hasSuffix(" the") || candidate.hasSuffix(" and") || candidate.hasPrefix("type ") || candidate.hasPrefix("search for ") || plan.isEmpty {
+            return max(pause,480*16)
+        }
+        if plan == [.stop] || plan == [.pause] {return min(pause,200*16)}
+        if length-quiet < 16_000 {return max(220*16,pause-60*16)}
+        return pause
+    }
+    private func transcribe(_ finalizer:AsrManager) async throws -> String {
+        try await drain()
+        try Task.checkCancellation()
+        var state=try TdtDecoderState()
+        let peak=utterance.reduce(Float(0)){max($0,abs($1))}
+        let gain=min(10,0.82/max(0.0001,peak))
+        let pcm=gain>1.15 ? vDSP.multiply(gain,utterance):utterance
+        let t=now()
+        let result=try await finalizer.transcribe(pcm + [Float](repeating:0,count:3200),decoderState:&state)
+        decodeMs=(now()-t)*1000
+        return result.text
+    }
     var voice = 0, quiet = 0, length = 0
     var floor: Float = 0.0007
     var pending = [Float](repeating:0,count:3200)
@@ -131,10 +175,21 @@ final class StreamDecoder {
     func feed(_ pcm:[Float]) async throws -> String? {
         guard !pcm.isEmpty else { return nil }
         level = vDSP.rootMeanSquare(pcm)
-        let loud = level > max(0.002, min(0.016,floor*3))
-        if loud { voice += pcm.count; quiet = 0 } else {
+        // Estimate steady room noise from the lower tail, not from peaks or a single buffer.
+        energyWindow.append(level)
+        if energyWindow.count>120 {energyWindow.removeFirst()}
+        if energyWindow.count>=25 {
+            floor=min(0.005,energyWindow.sorted()[energyWindow.count/12])
+        }
+        let loud = level > max(voiceThreshold,min(0.035,floor*2.4))
+        if loud {
+            if voice==0 {firstVoice=now();lastPartial=0}
+            draft=nil
+            lastVoice=now();speechEnergy=max(speechEnergy,level)
+            voice += pcm.count; quiet = 0
+        } else {
             quiet += pcm.count
-            if voice == 0 { floor = 0.95 * floor + 0.05 * level }
+            
         }
         pending += pcm
         if voice == 0 {
@@ -146,7 +201,13 @@ final class StreamDecoder {
             try await drain()
         }
         if length > 16_000 * 18 { throw Fault("Command too long. Start listening again.") }
-        if continuous && quiet >= pause { return try await finalize() }
+        if continuous && quiet >= 180*16 {
+            // Speculate in silence. Any renewed voice invalidates the draft before dispatch.
+            if adaptive,voice>=640,draft==nil,let finalizer {
+                draft=try await transcribe(finalizer)
+            }
+            if quiet>=endpoint {return try await finalize()}
+        }
         return nil
     }
     private func drain() async throws {
@@ -160,16 +221,19 @@ final class StreamDecoder {
         pending.removeAll(keepingCapacity:true)
         try await model.appendAudio(buffer)
         try await model.processBufferedAudio()
-        text = await model.getPartialTranscript()
+        let newText=await model.getPartialTranscript()
+        if text != newText {lastPartial=now()}
+        text=newText
         if await model.eouDetected { try await model.rearm(keepTranscript:true) }
     }
     func finalize() async throws -> String {
-        if voice >= 640 {
+        let start=now()
+        lastPause=Double(quiet)/16
+        if voice >= 640 && speechEnergy>voiceThreshold {
             try await drain()
             // Flush right context when the user releases the shortcut mid-syllable.
             if let finalizer {
-                var state = try TdtDecoderState()
-                text = try await finalizer.transcribe(utterance + [Float](repeating:0,count:3200),decoderState:&state).text
+                if let draft {text=draft} else {text=try await transcribe(finalizer)}
             } else {
             await model.injectSilence(0.48)
             try await model.processBufferedAudio()
@@ -180,7 +244,9 @@ final class StreamDecoder {
         await model.reset()
         pending = [Float](repeating:0,count:3200)
         utterance.removeAll()
-        voice = 0; quiet = 0; length = 0; text = ""
+        voice = 0; quiet = 0; length = 0; text = "";speechEnergy=0
+        lastFlush=finalizer == nil ? (now()-start)*1000:decodeMs
+        draft=nil;decodeMs=0
         return result
     }
 }

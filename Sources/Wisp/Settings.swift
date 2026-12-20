@@ -14,6 +14,9 @@ struct Settings:View {
     @AppStorage("monitor") var monitor=false
     @AppStorage("visual") var visual=false
     @AppStorage("venus") var venus=false
+    @AppStorage("adaptive") var adaptive=true
+    @AppStorage("french") var french=false
+    @AppStorage("threshold") var threshold=0.0015
     @AppStorage("tdt") var tdt=true
     @AppStorage("transcript") var transcript=true
     let pages=["Start","Voice","Control","Shortcuts","Models"]
@@ -68,13 +71,23 @@ struct Settings:View {
             permission("Screen Recording  ·  optional","viewfinder",app.screen){app.privacy("ScreenCapture")}
         } header:{HStack{Text("Permissions");Spacer();Button("Check again"){app.diagnose()}.buttonStyle(.link)}}
         Section {
-            Text("Hold \(Hotkeys.choices[shortcut]) and speak. Release to act. For hands-free control, press ⌃⌥C once and say “pause listening” to finish.").fixedSize(horizontal:false,vertical:true)
+            Text("Hold \(Hotkeys.choices[shortcut]). Wait for “Listening”, speak, then release. For hands-free control, press ⌃⌥C once and say “pause listening” to finish.").fixedSize(horizontal:false,vertical:true)
             Toggle("Practice without controlling other apps",isOn:$app.practice)
                 .onChange(of:app.practice){_,_ in app.halt();app.practiceStep=0}
             if app.practice {
                 let step=app.practiceStep
                 Text(step == 3 ? "Done! Turn off practice to control your Mac.":"\(step+1) of 3   •   Say “\(["Show grid","Six","Stop",""][step])”").fontWeight(.medium)
-                if transcript { Text(app.heard.isEmpty ? "Waiting for speech…":app.heard).foregroundStyle(.secondary) }
+                if transcript {
+                    HStack {
+                        Text(app.lastFinal.isEmpty ? (app.heard.isEmpty ? "Waiting for speech…":app.heard):app.lastFinal).lineLimit(1)
+                        Spacer()
+                        if !app.lastFinal.isEmpty {
+                            Button("Correct…"){app.phrase=Parser.clean(app.lastFinal);app.command="";app.halt();app.tab=3}
+                        }
+                    }
+                }
+                if !app.micStatus.isEmpty {Text(app.micStatus).foregroundStyle(.secondary)}
+                if !app.recognizerTiming.isEmpty {Text(app.recognizerTiming).font(.caption)}
             } else {
                 Text("Try “Open Safari”, “Show numbers” or “Move left”. For a precise click, say “Show grid”, then “Six”, “Two”, and “Click”.").foregroundStyle(.secondary)
             }
@@ -90,12 +103,20 @@ struct Settings:View {
                 Text("System default").tag("")
                 ForEach(app.devices,id:\.uniqueID){ Text($0.localizedName).tag($0.uniqueID) }
             }
+            Picker("Input sensitivity",selection:$threshold) {
+                Text("Distant voice").tag(0.00065)
+                Text("Balanced").tag(0.0015)
+                Text("Noisy room").tag(0.005)
+            }
+            Toggle("Shorter pauses for brief commands",isOn:$adaptive)
+            Toggle("Recognize basic French commands",isOn:$french).disabled(!tdt)
             Slider(value:$silence,in:200...1000,step:20){Text("End pause  \(Int(silence)) ms").frame(width:160,alignment:.leading)}
             Slider(value:$timeout,in:30...900,step:30){Text("Idle timeout  \(Int(timeout)) s").frame(width:160,alignment:.leading)}
         }.disabled(app.live)
         Section("Feedback") {
             Toggle("Show live transcript",isOn:$transcript)
             Toggle("Show dispatch time in menu",isOn:$monitor)
+            if !app.micStatus.isEmpty {Text(app.micStatus).foregroundStyle(.secondary)}
             Text("For room audio, use a headset or close microphone. Conversation mode can hear people and speakers nearby.").foregroundStyle(.secondary)
         }
     }

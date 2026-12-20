@@ -13,10 +13,13 @@ func replay(_ paths:[String]) async throws {
     let model = try await Models.warm()
     print("Verify ms", (verified-start)*1000, "load & warm ms", (now()-verified)*1000)
     var times = [Double](), flush = [Double](), endpoints = [Double](), decoding = [Double]()
-    let compare = ProcessInfo.processInfo.environment["TDT"] == "1"
-    if compare {try await Models.check("TDT")}
+    let env=ProcessInfo.processInfo.environment
+    let english=env["TDT"]=="2"
+    let compare=english || env["TDT"]=="1"
+    var estimate=[Double](), common=[Double](),inference=[Double]()
+    if compare {try await Models.check(english ? "English":"TDT")}
     let t = now()
-    let tdt = compare ? try await Models.tdt() : nil
+    let tdt = compare ? try await Models.tdt(english:english) : nil
     if compare {print("TDT load and warm ms",(now()-t)*1000)}
     for path in paths {
         let file = try AVAudioFile(forReading:URL(fileURLWithPath:path))
@@ -26,8 +29,9 @@ func replay(_ paths:[String]) async throws {
         var samples = Array(UnsafeBufferPointer(start:audio.floatChannelData![0],count:Int(audio.frameLength)))
         let end = samples.lastIndex(where:{abs($0)>0.004}) ?? samples.count
         samples += Array(repeating:0,count:16000)
-        let decoder = StreamDecoder(model,continuous:true,ms:320)
+        let decoder = StreamDecoder(model,continuous:true,ms:Int(env["SILENCE"] ?? "") ?? 320)
         decoder.finalizer = tdt
+        decoder.adaptive=env["FIXED"] != "1"
         var result = [String](), total = 0.0, last = ""
         for i in stride(from:0,through:samples.count-320,by:320) {
             let frame = Array(samples[i..<i+320])
@@ -38,13 +42,18 @@ func replay(_ paths:[String]) async throws {
             if !decoder.text.isEmpty {last = decoder.text}
             if let final, !final.isEmpty {
                 result.append(final)
+                inference.append(decoder.lastFlush)
                 flush.append(ms); endpoints.append(Double(i+320-end)/16)
+                estimate.append(ms+Double(i+320-end)/16)
+                if end<16000 {common.append(ms+Double(i+320-end)/16)}
             }
         }
         decoding.append(total)
         let expected = URL(fileURLWithPath:path).deletingPathExtension().lastPathComponent
         print("clip\t\(expected)\t\(result.joined(separator:" | "))\t\(last)")
     }
+    report("Decoder final inference",inference)
+    report("Endpoint + final compute",estimate); report("Short (<1s) endpoint + compute",common)
     report("20 ms feed",times); report("Final frame incl flush",flush)
     report("Endpoint audio after last sample above 0.004",endpoints); report("Total compute per clip",decoding)
 }

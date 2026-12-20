@@ -14,7 +14,7 @@ with contextlib.redirect_stdout(sys.stderr):
         try:
             request = json.loads(line)
             image = Image.open(io.BytesIO(base64.b64decode(request["png"]))).convert("RGB")
-            image.thumbnail((1120, 896))
+            image.thumbnail((576, 576))
             query = request["query"][:96]
             prompt = ("Locate this UI element in the screenshot: " + query +
                       ". Return only its center point as [x, y] using integers normalized to 0..1000. "

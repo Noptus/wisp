@@ -44,23 +44,7 @@ enum Ranking {
     }
     static func matches(_ text:String, _ list:[Target], recent:CGRect? = nil) -> [Target] {
         let q = ["preferences":"settings","gear":"settings","search bar":"search","search box":"search","magnifying glass":"search","play button":"play","hamburger":"menu"][text] ?? text
-        for (index,ord) in Parser.ordinals.enumerated() where q.hasPrefix(ord+" ") {
-            let category = String(q.dropFirst(ord.count+1))
-            var items = list.filter { item in
-                switch category {
-                case "link","result","video":return item.role=="AXLink"
-                case "button":return item.role.contains("Button")
-                default:return score(item.label,category)>0
-                }
-            }
-            if ["result","video"].contains(category) {
-                let broad = items.filter {$0.rect.width>120 && !$0.name.isEmpty}
-                if broad.count>index {items=broad}
-                var seen = Set<String>()
-                items = items.filter {seen.insert($0.label).inserted}
-            }
-            return items.count>index ? [items[index]]:[]
-        }
+        if let (index,items)=ordinal(q,list) {return items.count>index ? [items[index]]:[]}
         var scored = [(Target,Double)]()
         for item in list {
             var value = score(item.label,q)
@@ -135,6 +119,7 @@ enum AX {
         return ""
     }
     static func allowed(_ pid:pid_t) -> Bool {
+        if pid==getpid() && CommandLine.arguments.dropFirst().first=="--lab" {return true}
         guard pid>0,let app=NSRunningApplication(processIdentifier:pid) else {return false}
         let bundle = app.bundleIdentifier?.lowercased() ?? ""
         return !["systempreferences","systemsettings","securityagent","password","keychain","terminal","iterm","loginwindow","authkit","wallet","1password","bitwarden","keepass","secure","ghostty","warp-terminal","whispermouse"].contains(where:bundle.contains)

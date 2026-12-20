@@ -1,0 +1,148 @@
+import AppKit
+
+extension Action {
+    var code:String {
+        switch self {
+        case .target(let q,let g):return "target:\(q):\(g.rawValue)"
+        case .number(let n,let g):return "number:\(n):\(g.rawValue)"
+        case .relative(let q,let g):return "relative:\(q):\(g.rawValue)"
+        case .click(let g):return "click:"+g.rawValue
+        case .show(let m):return "show:"+m.rawValue
+        case .key(let k):return "key:"+k.rawValue
+        case .motion(let x,let y,let small):return "motion:\(x),\(y)"+(small ? ":small":"")
+        case .scroll(let d,let small):return "scroll:\(d)"+(small ? ":small":"")
+        case .speed(let v):return "speed:\(v)"
+        case .precision(let on):return "precision:\(on)"
+        case .window(let s):return "window:"+s
+        case .launch(let s):return "launch:"+s
+        case .website(let s):return "website:"+s
+        case .type(let s,let enter):return (enter ? "search:":"type:")+s
+        case .repeatLast(let n):return "repeat:\(n)"
+        case .pdf(let n):return "pdf:\(n)"
+        default:return category
+        }
+    }
+}
+
+enum Tests {
+    static func verify(_ condition:Bool,_ what:String) throws {if !condition {throw Fault("Failed: "+what)}}
+    static func expected() throws -> [String:String] {
+        let data=try String(contentsOfFile:"Benchmarks/commands.tsv",encoding:.utf8)
+        return Dictionary(uniqueKeysWithValues:data.split(separator:"\n").map{row in
+            let parts=row.components(separatedBy:"\t")
+            return (parts[0],parts[1])
+        })
+    }
+    static func code(_ s:String) -> String {
+        let plan=Parser.parse(s)
+        return plan.isEmpty ? "none":plan.map(\.code).joined(separator:"|")
+    }
+    static func score(_ path:String) throws {
+        let truth=try expected()
+        var hits=0,commands=0,background=0,falseAlarms=0,wrong=0
+        let rows=try String(contentsOfFile:path,encoding:.utf8).components(separatedBy:"\n")
+        for r in rows where r.hasPrefix("clip\t") {
+            let cols=r.components(separatedBy:"\t")
+            guard cols.count>=3,let expected=truth[cols[1]] else {throw Fault("Unexpected clip")}
+            let codes=cols[2].components(separatedBy:" | ").map(code)
+            let result=codes.allSatisfy{$0=="none"} ? "none":codes.joined(separator:"|")
+            if expected=="none" {
+                background+=1
+                if result != "none" {falseAlarms+=1}
+            } else {
+                commands+=1
+                if result==expected {hits+=1}
+                else if result != "none" {wrong+=1}
+            }
+            if result != expected {print("miss",cols[1],"→",cols[2],"→",result)}
+        }
+        try verify(commands>0,"empty replay")
+        print("Exact command plans \(hits)/\(commands), wrong nonempty \(wrong), background activations \(falseAlarms)/\(background)")
+    }
+    static func fixture(_ name:String,_ x:Int,_ y:Int) -> Target {
+        Target(pid:7,name:name,role:"AXLink",rect:CGRect(x:x,y:y,width:160,height:24))
+    }
+    @MainActor static func check() async throws {
+        let truth=try expected()
+        var latencies=[Double](), errors=0
+        for (utterance,expected) in truth {
+            for i in 0..<20 {
+                let t=now()
+                let result=Parser.parse(utterance)
+                latencies.append((now()-t)*1000)
+                let actual=result.isEmpty ? "none":result.map(\.code).joined(separator:"|")
+                if i==0 && actual != expected {print(utterance,actual,expected);errors+=1}
+            }
+        }
+        print("Commands",truth.count-errors,"/",truth.count)
+        report("Routing",latencies)
+        let a=fixture("First page",0,10),b=fixture("Second page",0,60),c=fixture("Third page",0,120)
+        var context=Context(),memory=SessionMemory()
+        let key=SceneKey(pid:7,window:1)
+        let (index,all)=Ranking.ordinal("second result",[a,b])!
+        context.record(all[index],ordered:all)
+        context.movement = .scroll(-1,false);context.speed=1.5
+        memory.save(context,for:key,time:12)
+        try verify(memory.restore(SceneKey(pid:7,window:2),time:13).recent.isEmpty,"window isolation")
+        try verify(memory.restore(SceneKey(pid:8,window:1),time:14).recent.isEmpty,"app isolation")
+        context=memory.restore(key,time:15)
+        context.back()
+        try verify(context.resolve("other one",in:[a,b]).first?.name==a.name,"second result, Back, other one")
+        try verify(context.resolve("one below",in:[a,b,c]).first?.name==c.name,"below")
+        try verify(context.movement == .scroll(-1,false) && context.speed==1.5,"return and continue")
+        try verify(context.resolve("it",in:[a,c]).isEmpty,"stale target")
+        try verify(context.resolve("it",in:[b,b]).count==2,"ambiguous")
+        let moved=fixture("Second page",120,80)
+        try verify(context.resolve("it",in:[a,moved]).first?.rect==moved.rect,"reacquire after layout")
+        try verify(memory.restore(key,time:160).recent.isEmpty,"expiry")
+        try verify(!Approval(pid:1,operation:.teach("",""),expires:now()-1).valid(1),"expired approval")
+        try verify(!Approval(pid:1,operation:.teach("","")).valid(2),"stale approval")
+        try verify(Parser.parse("scroll to the comments")==[.comments] && AX.isComments("1,237 Comments"),"bounded comments")
+        try verify(Parser.parse("stop",aliases:["stop":"click"])==[.stop],"reserved interrupts")
+        try verify(Parser.parse("hey",aliases:["hey":"confirm action"]).isEmpty,"no confirmation via alias")
+        try verify(!Action.click(.single).replayable && !Action.confirm.replayable,"no stale click")
+        for name in ["Buy","Send","Delete","Transfer","Change Security","Submit","Post","Pay now"] {
+            try verify(fixture(name,0,0).needsConfirmation,"gated "+name)
+        }
+        let display=CGRect(x:-1920,y:-240,width:1920,height:1080)
+        let cell=display.cell(6).cell(2).cell(9)
+        try verify(display.contains(cell) && cell.center.x<0,"negative display origin")
+        var list=(0..<180).map{fixture("Open item \($0)",$0*10,20)}
+        list.append(fixture("Settings",10,70))
+        var cached=[Double]()
+        for _ in 0..<100 {
+            let t=now()
+            let matches=Ranking.matches("setings",list)
+            cached.append((now()-t)*1000)
+            try verify(matches.count==1 && matches[0].name=="Settings","fuzzy ranking")
+        }
+        report("Cached ranking, 181 simulated controls",cached)
+        try verify(Ranking.matches("settings",Array(repeating:list.last!,count:2)).count==2,"duplicate label")
+        let motor=Motor(simulate:true)
+        var stops=[Double]()
+        for _ in 0..<300 {
+            motor.begin(1,1,0,false);motor.click(.drag,at:.zero)
+            let t=now()
+            motor.stop()
+            stops.append((now()-t)*1000)
+            try verify(!motor.active,"drag release")
+        }
+        report("Motor cancellation, simulated events",stops)
+        let engine=Engine()
+        var stale=0
+        for _ in 0..<100 {
+            let version=engine.serial
+            let late=Task { @MainActor in
+                _=await background {Thread.sleep(forTimeInterval:0.001)}
+                if !Task.isCancelled && engine.serial==version {stale+=1}
+            }
+            engine.work=late
+            await Task.yield()
+            engine.cancel()
+            await late.value
+        }
+        try verify(stale==0,"delayed inference after stop")
+        print("100 cancellation races passed")
+        try verify(errors==0,"routing")
+    }
+}
