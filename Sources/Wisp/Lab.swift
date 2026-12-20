@@ -3,11 +3,33 @@ import AppKit
 import ScreenCaptureKit
 import SwiftUI
 
+/// Verify the local AppKit side effect separately from the AX transport result.
+/// A timed-out press can still arrive. Repeating it would toggle the button twice.
+private struct LabReceipt {
+  let expected: Bool
+  let displayed: Double
+
+  static func verify(
+    _ callbacks: ArraySlice<Self>, trial: Int, status: AXError, sent: Double, finished: Double
+  ) throws -> Double {
+    let context = "\(trial)/20 · AXPress \(status.rawValue) · \(Int((finished - sent) * 1000)) ms"
+    guard let receipt = callbacks.first else { throw Fault("\(context) · no AppKit callback") }
+    guard callbacks.count == 1 else { throw Fault("\(context) · \(callbacks.count) callbacks") }
+    guard receipt.expected else { throw Fault("\(context) · unexpected button activated") }
+    guard receipt.displayed >= sent, receipt.displayed <= finished else {
+      throw Fault("\(context) · stale callback")
+    }
+    guard status == .success || status == .cannotComplete else {
+      throw Fault("\(context) · AX error despite expected callback")
+    }
+    return receipt.displayed
+  }
+}
+
 /// Explicit, local diagnostics. No audio, text fields or user windows are recorded.
 @MainActor final class Lab: NSObject, NSApplicationDelegate {
   private var window: NSWindow!
-  private var response = 0.0
-  private var activated = ""
+  private var receipts = [LabReceipt]()
   private var button: NSButton!
   func applicationDidFinishLaunching(_ notification: Notification) {
     Task { @MainActor in
@@ -95,10 +117,9 @@ import SwiftUI
     report("Packet interval", intervals)
   }
   @objc func pressed(_ sender: NSButton) {
-    activated = sender.title
     sender.needsDisplay = true
     window.displayIfNeeded()
-    response = now()
+    receipts.append(LabReceipt(expected: sender === button, displayed: now()))
   }
   func desktop() async throws {
     let pid = getpid()
@@ -118,6 +139,7 @@ import SwiftUI
       let item = NSButton(title: title, target: self, action: #selector(pressed))
       item.frame = CGRect(x: 18 + (i % 3) * 182, y: 22 + (i / 3) * 81, width: 176, height: 54)
       item.setButtonType(.pushOnPushOff)
+      item.alternateTitle = title
       window.contentView?.addSubview(item)
       if title == "Library" { button = item }
     }
@@ -135,7 +157,8 @@ import SwiftUI
     var dispatch = [Double]()
     var redraw = [Double]()
     var capture = [Double]()
-    for _ in 0..<20 {
+    var unacknowledged = 0
+    for i in 0..<20 {
       try Task.checkCancellation()
       guard front == pid else { throw Fault("Focus changed") }
       let t = now()
@@ -149,17 +172,35 @@ import SwiftUI
         list.count >= 12
       else { throw Fault("Local AX target missing") }
       let valid = await background { AX.valid(target, point: target.rect.center) }
-      guard valid, front == pid else { throw Fault("Target moved") }
-      response = 0
-      activated = ""
+      try Task.checkCancellation()
+      guard valid, front == pid, window.isKeyWindow else {
+        throw Fault("Target moved or focus changed")
+      }
+      guard receipts.count == i else { throw Fault("Unexpected activation before trial \(i + 1)") }
+      // AX.hit sets a 120 ms process-wide timeout. Only this fixture button needs
+      // extra time for the AppKit press animation. Never retry a delivered press.
+      let setup = AXUIElementSetMessagingTimeout(ref, 1)
+      guard setup == .success else { throw Fault("AX timeout setup failed: \(setup.rawValue)") }
+      defer { AXUIElementSetMessagingTimeout(ref, 0) }
       let before = now()
-      let ok = await background { AXUIElementPerformAction(ref, "AXPress" as CFString) == .success }
-      dispatch.append((now() - before) * 1000)
-      for _ in 0..<50 where response == 0 { try await Task.sleep(nanoseconds: 5_000_000) }
-      guard ok, activated == "Library", response > 0 else { throw Fault("Wrong button") }
-      redraw.append((response - t) * 1000)
+      let status = await background { AXUIElementPerformAction(ref, kAXPressAction as CFString) }
+      let returned = now()
+      dispatch.append((returned - before) * 1000)
+      while receipts.count == i, now() - returned < 0.75,
+        status == .success || status == .cannotComplete
+      {
+        try await Task.sleep(nanoseconds: 5_000_000)
+      }
+      guard front == pid, window.isKeyWindow else { throw Fault("Focus changed during AXPress") }
+      let displayed = try LabReceipt.verify(
+        receipts.dropFirst(i), trial: i + 1, status: status, sent: before, finished: now())
+      if status == .cannotComplete { unacknowledged += 1 }
+      redraw.append((displayed - t) * 1000)
     }
     print("Activated expected target 20/20")
+    if unacknowledged > 0 {
+      print("AXPress returned cannotComplete with verified activation:", unacknowledged, "of 20")
+    }
     report("Live AX cold traversal", lookup)
     report("Live AX cached with ranking", cached)
     report("AXPress dispatch", dispatch)
