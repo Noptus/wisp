@@ -536,7 +536,10 @@ import SwiftUI
             buffer.removeFirst(320)
             let previousVoice = decoder.voice
             let final = try await decoder.feed(pcm)
-            if previousVoice == 0 && decoder.voice > 0 { await self?.newSpeech(version) }
+            if previousVoice == 0 && decoder.voice > 0 {
+              let capturedAt = frame.captureStart(bufferedSamples: buffer.count + pcm.count)
+              await self?.newSpeech(version, capturedAt: capturedAt)
+            }
             let tailMs = Double(buffer.count) / 16
             let endTime = frame.arrival - (frame.lag + tailMs + decoder.lastPause) / 1000
             if decoder.text != previous || now() - lastMeter > 0.09 || final != nil {
@@ -571,12 +574,12 @@ import SwiftUI
       }
     }
   }
-  func newSpeech(_ version: Int) {
+  func newSpeech(_ version: Int, capturedAt: Double?) {
     guard version == session else { return }
     gpuCorrection?.cancel()
     gpuCorrection = nil
     if engine.planner != nil { engine.cancel() }
-    source.begin(front)
+    source.begin(front, capturedAt: capturedAt, approval: engine.pending)
     heard = ""
     if practice { lastFinal = "" }
   }
@@ -685,7 +688,7 @@ import SwiftUI
       return
     }
     show("Acting", prefs.bool(forKey: "transcript") ? raw : "")
-    engine.accept(raw, aliases: aliases)
+    engine.accept(raw, aliases: aliases, approvalID: source.takeApprovalID())
   }
   func finished(
     _ version: Int, _ final: String, _ failure: String?, _ pcm: [Float] = [], _ flush: Double = 0

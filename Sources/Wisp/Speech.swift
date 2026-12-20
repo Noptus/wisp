@@ -78,6 +78,13 @@ final class Microphone: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
     let samples: [Float]
     let arrival: Double
     let lag: Double
+
+    // The sample timestamp describes the beginning of a microphone packet. Lag
+    // was measured from its end. Include any unconsumed samples from the prior packet.
+    func captureStart(bufferedSamples: Int) -> Double? {
+      guard lag.isFinite, arrival.isFinite, bufferedSamples > 0 else { return nil }
+      return arrival - max(0, lag) / 1000 - Double(bufferedSamples) / 16_000
+    }
   }
   private let pipe: AsyncThrowingStream<Frame, Error>.Continuation
   let frames: AsyncThrowingStream<Frame, Error>
@@ -331,11 +338,24 @@ final class StreamDecoder {
 struct SpeechSource {
   private var pid: pid_t = -1
   private var interrupted = false
-  mutating func begin(_ current: pid_t) {
+  private var approvalID: UUID?
+  mutating func begin(_ current: pid_t, capturedAt: Double? = nil, approval: Approval? = nil) {
     pid = current
     interrupted = false
+    approvalID = nil
+    if let capturedAt, let approval, approval.valid(current, at: capturedAt) {
+      approvalID = approval.id
+    }
   }
-  mutating func changed() { interrupted = true }
+  mutating func changed() {
+    interrupted = true
+    approvalID = nil
+  }
+  /// Only a final utterance consumes this binding. Partials can still interrupt.
+  mutating func takeApprovalID() -> UUID? {
+    defer { approvalID = nil }
+    return approvalID
+  }
   func accepts(_ current: pid_t, text: String) -> Bool {
     (!interrupted && pid == current) || Parser.interrupt(Parser.clean(text)) != nil
   }

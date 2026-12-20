@@ -9,10 +9,25 @@ enum Pending {
   case proposal(ReviewedPlan, AXUIElement)
 }
 struct Approval {
+  let id = UUID()
   let pid: pid_t
   let operation: Pending
-  var expires = now() + 12
-  func valid(_ active: pid_t) -> Bool { pid == active && expires > now() }
+  let presentedAt: Double
+  var expires: Double { presentedAt + 12 }
+
+  init(pid: pid_t, operation: Pending, presentedAt: Double = now()) {
+    self.pid = pid
+    self.operation = operation
+    self.presentedAt = presentedAt
+  }
+
+  func valid(_ active: pid_t, at time: Double = now()) -> Bool {
+    pid == active && time > presentedAt && time < expires
+  }
+
+  func permits(_ spokenID: UUID?, in active: pid_t, at time: Double = now()) -> Bool {
+    spokenID == id && valid(active, at: time)
+  }
 }
 
 @MainActor final class Engine {
@@ -41,6 +56,7 @@ struct Approval {
   var serial = 0
   var running = false
   var launching: Int?
+  var openingBrowser: String?
   var planner: LocalPlanner?
   var busyVision = false
   var visionExpiry: Task<Void, Never>?
@@ -93,7 +109,15 @@ struct Approval {
     if owner != front {
       // Only a deliberate app launch can carry a plan across activation. launch() checks
       // the returned process before continuing, even if another app momentarily came forward.
-      if launching != serial { cancel() } else { motor.stop() }
+      if let openingBrowser,
+        NSWorkspace.shared.frontmostApplication?.bundleIdentifier != openingBrowser
+      {
+        cancel()
+      } else if launching != serial {
+        cancel()
+      } else {
+        motor.stop()
+      }
       storeScene()
       scene = nil
       context = Context()
@@ -111,6 +135,7 @@ struct Approval {
   }
   func cancel(clear: Bool = true) {
     serial += 1
+    openingBrowser = nil
     planner?.cancel()
     planner = nil
     motor.stop()
@@ -157,7 +182,7 @@ struct Approval {
       }
     }
   }
-  func accept(_ transcript: String, aliases: [String: String]) {
+  func accept(_ transcript: String, aliases: [String: String], approvalID: UUID? = nil) {
     expiry?.cancel()
     expiry = Task { [weak self] in
       try? await Task.sleep(nanoseconds: 120_000_000_000)
@@ -245,7 +270,7 @@ struct Approval {
             activateScene(key)
           }
           guard AX.allowed(front) || step.isNavigation else { throw Fault("Protected app") }
-          try await execute(step)
+          try await execute(step, approvalID: approvalID)
           try Task.checkCancellation()
           if step.isNavigation { expectedApp = front }
           if step.replayable { last = step }
@@ -262,7 +287,7 @@ struct Approval {
       }
     }
   }
-  func execute(_ step: Action) async throws {
+  func execute(_ step: Action, approvalID: UUID? = nil) async throws {
     try Task.checkCancellation()
     let pid = front
     switch step {
@@ -280,7 +305,9 @@ struct Approval {
         try await pursue(goal)
       }
     case .confirm:
-      guard let approval = pending, approval.valid(pid) else { throw Fault("Nothing to confirm") }
+      guard let approval = pending, approval.permits(approvalID, in: pid) else {
+        throw Fault("No matching confirmation. Repeat the command.")
+      }
       pending = nil
       switch approval.operation {
       case .click(let t, let p, let g): try await hit(t, p, g, confirmed: true)
@@ -498,16 +525,23 @@ struct Approval {
     }
   }
   func request(_ op: Pending, _ pid: pid_t, _ title: String) {
-    pending = Approval(pid: pid, operation: op)
     confirmationExpiry?.cancel()
+    pending = nil
+    let version = serial
+    notify("Say “confirm action”", title)
+    // Timestamp after the synchronous HUD update. Buffered speech recorded before
+    // this prompt cannot authorize it, even if its transcript arrives later.
+    guard serial == version, !Task.isCancelled else { return }
+    let approval = Approval(pid: pid, operation: op)
+    pending = approval
+    let id = approval.id
     confirmationExpiry = Task { [weak self] in
       try? await Task.sleep(nanoseconds: 12_000_000_000)
-      if !Task.isCancelled, let self, self.pending != nil {
+      if !Task.isCancelled, let self, self.pending?.id == id {
         self.resetSelection()
         self.notify("Expired", "Choose again")
       }
     }
-    notify("Say “confirm action”", title)
   }
   func checked(_ t: Target, _ p: CGPoint) async -> Bool {
     await background { AX.valid(t, point: p) }
@@ -519,8 +553,9 @@ struct Approval {
       && (t.needsConfirmation || g == .drag || g == .double || g == .secondary
         || t.rect.width > 900 && !t.field)
     {
+      guard t.name.count <= 175 else { throw Fault("Control label too long to review") }
       highlight(t, brief: false)
-      request(.click(t, p, g), t.pid, t.name.isEmpty ? "Click here" : String(t.name.prefix(38)))
+      request(.click(t, p, g), t.pid, t.name.isEmpty ? "Click here" : t.name)
       return
     }
     if t.visual {

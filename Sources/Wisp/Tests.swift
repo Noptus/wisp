@@ -70,6 +70,33 @@ enum Tests {
   static func fixture(_ name: String, _ x: Int, _ y: Int) -> Target {
     Target(pid: 7, name: name, role: "AXLink", rect: CGRect(x: x, y: y, width: 160, height: 24))
   }
+  static func checkVoiceApproval() throws {
+    let first = Approval(pid: 11, operation: .teach("", ""), presentedAt: 100)
+    let next = Approval(pid: 11, operation: .teach("", ""), presentedAt: 101)
+    let packet = Microphone.Frame(samples: [], arrival: 100.15, lag: 120)
+    var source = SpeechSource()
+    // The callback arrived after presentation, but the first chunk began earlier.
+    source.begin(11, capturedAt: packet.captureStart(bufferedSamples: 640), approval: first)
+    try verify(source.takeApprovalID() == nil, "pre-prompt audio")
+    source.begin(11, approval: first)
+    try verify(source.takeApprovalID() == nil, "no voice timestamp")
+    source.begin(11, capturedAt: 100.5)
+    try verify(!first.permits(source.takeApprovalID(), in: 11, at: 101), "no prompt at onset")
+    source.begin(11, capturedAt: packet.captureStart(bufferedSamples: 320), approval: first)
+    try verify(source.accepts(11, text: "confirm"), "partial recognition")
+    let id = source.takeApprovalID()
+    try verify(first.permits(id, in: 11, at: 101), "same approval from speech to final")
+    try verify(source.takeApprovalID() == nil, "voice binding consumed once")
+    try verify(!next.permits(id, in: 11, at: 102), "replaced prompt in same app")
+    try verify(!first.permits(id, in: 12, at: 101), "wrong foreground app")
+    try verify(!first.permits(id, in: 11, at: 112), "expired before final")
+    source.begin(11, capturedAt: 101, approval: first)
+    source.changed()
+    try verify(source.takeApprovalID() == nil, "away and back invalidates approval")
+    source.begin(11, capturedAt: 101, approval: first)
+    source.begin(11)
+    try verify(source.takeApprovalID() == nil, "new session invalidates approval")
+  }
   @MainActor static func check() async throws {
     try verify(Hotkeys.checkRightShiftGesture(), "tap Right Shift, reject typing and chords")
     try verify(
@@ -148,9 +175,7 @@ enum Tests {
       !origin.accepts(11, text: "confirm action"), "reject stale confirmation after switching back")
     try verify(origin.accepts(12, text: "stop"), "stop across activation")
     try verify(memory.restore(key, time: 160).recent.isEmpty, "expiry")
-    try verify(
-      !Approval(pid: 1, operation: .teach("", ""), expires: now() - 1).valid(1), "expired approval")
-    try verify(!Approval(pid: 1, operation: .teach("", "")).valid(2), "stale approval")
+    try checkVoiceApproval()
     try verify(
       Parser.parse("scroll to the comments") == [.comments] && AX.isComments("1,237 Comments"),
       "bounded comments")
