@@ -2,6 +2,14 @@ import AppKit
 
 signal(SIGPIPE, SIG_IGN)
 let args = Array(CommandLine.arguments.dropFirst())
+if args.first == "--task-bench" {
+  let bench = MainActor.assumeIsolated { TaskBenchDelegate() }
+  let app = NSApplication.shared
+  app.setActivationPolicy(.regular)
+  app.delegate = bench
+  withExtendedLifetime(bench) { app.run() }
+  exit(0)
+}
 if ["--render-onboarding", "--mic-test", "--lab"].contains(args.first ?? "") {
   let lab = MainActor.assumeIsolated { Lab() }
   let app = NSApplication.shared
@@ -13,9 +21,13 @@ if ["--render-onboarding", "--mic-test", "--lab"].contains(args.first ?? "") {
 if args.first?.hasPrefix("--") == true && !args.contains("--settings")
   && !args.contains("--diagnostics") && !args.contains("--practice50")
 {
+  let live = args[0] == "--text" && args.last == "--execute"
+  if live { NSApplication.shared.setActivationPolicy(.prohibited) }
   Task {
     do {
-      if args[0] == "--download" {
+      if ["--tasks", "--text"].contains(args[0]) {
+        try await PlannerCommand.run(args)
+      } else if args[0] == "--download" {
         for key in ["Model", "TDT"] {
           try await Models.check(key, download: true) { print(key, Int($0 * 100), "%") }
         }
@@ -47,6 +59,7 @@ if args.first?.hasPrefix("--") == true && !args.contains("--settings")
       exit(1)
     }
   }
+  if live { NSApplication.shared.run() }
   dispatchMain()
 }
 let app = NSApplication.shared

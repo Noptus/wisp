@@ -76,6 +76,11 @@ enum Tests {
       Parser.parse("Open 5. In a new tab.") == [.number(5, .newTab)]
         && Parser.parse("Pause. Listening.") == [.pause]
         && Parser.parse("Click. Confirm action.") != [.confirm], "bounded continuation punctuation")
+    try BrowserLaunch.check()
+    try TaskPlan.check()
+    try ReviewedPlan.check()
+    try TaskScore.check()
+    try verify(try TaskExample.list(2).count == 100, "planner tasks")
     try Goal.check()
     try VideoResults.check()
     try GoalRoute.check()

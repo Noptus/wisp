@@ -10,6 +10,7 @@ import SwiftUI
   var window: NSWindow?
   private var mic: Microphone?
   private var test: PracticeSession?
+  let bench = TaskBenchSession()
   private var worker: Task<Void, Never>?
   private var preload: Task<Void, Never>?
   private var timeout: Timer?
@@ -170,6 +171,8 @@ import SwiftUI
     pressure?.setEventHandler { [weak self] in
       guard let self else { return }
       self.engine.ground.cancel()
+      if self.engine.planner != nil { self.engine.cancel() }
+      self.bench.stop()
       self.stopRepair()
       if !self.live && self.worker == nil { self.unload() }
     }
@@ -353,10 +356,17 @@ import SwiftUI
     if !ready { add(model, nil) }
     if prefs.bool(forKey: "monitor") { add(timing, nil) }
     add("50-command test…", #selector(openPracticeTest))
+    add(
+      bench.active ? "Show browser task test…" : "Test 50 browser tasks…", #selector(openTaskBench))
     add("Settings…", #selector(settings))
     add("Quit WhisperMouse", #selector(quit))
   }
   @objc func quit() { NSApp.terminate(nil) }
+  @objc func openTaskBench() {
+    guard test == nil else { return }
+    if !bench.active { halt() }
+    bench.open(automatic: true)
+  }
   @objc func openPracticeTest() {
     if let test {
       test.present()
@@ -403,7 +413,7 @@ import SwiftUI
   func show(_ title: String, _ message: String) {
     state = title
     detail = message
-    messageUntil = now() + 2.3
+    messageUntil = now() + (title.contains("confirm action") ? 12 : 2.3)
     refreshHUD()
   }
   func refreshHUD() {
@@ -436,7 +446,7 @@ import SwiftUI
     if live || engine.running || engine.motor.active { halt() } else { begin(true) }
   }
   func begin(_ conversation: Bool) {
-    guard test == nil else { return }
+    guard !bench.active, test == nil else { return }
     guard keys.registered(0), conversation || keys.registered(1) else {
       show(
         "Shortcut conflict",
@@ -565,6 +575,7 @@ import SwiftUI
     guard version == session else { return }
     gpuCorrection?.cancel()
     gpuCorrection = nil
+    if engine.planner != nil { engine.cancel() }
     source.begin(front)
     heard = ""
     if practice { lastFinal = "" }
@@ -713,6 +724,7 @@ import SwiftUI
     show("Finishing", "")
   }
   @objc func halt() {
+    bench.stop()
     test?.pause()
     engine.forget()
     gpuCorrection?.cancel()

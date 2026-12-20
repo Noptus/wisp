@@ -88,7 +88,9 @@ struct Pill: View {
       }
       Text(state).font(.system(size: 14, weight: .semibold))
       if !detail.isEmpty {
-        Text(detail).lineLimit(state.contains("confirm action") ? 4 : 1).truncationMode(.middle)
+        Text(verbatim: detail).minimumScaleFactor(0.8).lineLimit(
+          state.contains("confirm action") ? 4 : 1
+        ).truncationMode(.middle)
           .foregroundStyle(.secondary)
       }
     }.padding(.horizontal, 18).frame(height: state.contains("confirm action") ? 94 : 44).background(
@@ -158,7 +160,7 @@ struct Pill: View {
     hud = panel
     if !live {
       dismiss = Task {
-        try? await Task.sleep(nanoseconds: 2_700_000_000)
+        try? await Task.sleep(nanoseconds: confirmation ? 12_000_000_000 : 2_700_000_000)
         if !Task.isCancelled { panel.orderOut(nil) }
       }
     }

@@ -69,7 +69,7 @@ struct Snapshot {
 
 /// A private pipe, no network listener. Both sides share one strictly ordered request queue.
 final class LocalWorker: @unchecked Sendable {
-  enum Kind { case speech, vision }
+  enum Kind { case speech, vision, planner }
   private let kind: Kind
   private let queue: DispatchQueue
   init(_ kind: Kind) {
@@ -93,14 +93,19 @@ final class LocalWorker: @unchecked Sendable {
     let p = Process()
     let inPipe = Pipe()
     let outPipe = Pipe()
-    let name = kind == .speech ? "recognize" : "ground"
+    let (name, env, model): (String, String, String)
+    switch kind {
+    case .speech: (name, env, model) = ("recognize", "speech", "qwen")
+    case .vision: (name, env, model) = ("ground", "vision", "venus")
+    case .planner: (name, env, model) = ("plan", "planner", "qwen-planner")
+    }
     let script =
       Bundle.main.url(forResource: name, withExtension: "py")
       ?? URL(fileURLWithPath: "Resources/\(name).py")
     p.executableURL = home.appendingPathComponent(
-      kind == .speech ? "speech/bin/python" : "vision/bin/python")
+      env + "/bin/python")
     p.arguments = [
-      "-I", script.path, home.appendingPathComponent(kind == .speech ? "qwen" : "venus").path,
+      "-I", script.path, home.appendingPathComponent(model).path,
     ]
     p.standardInput = inPipe
     p.standardOutput = outPipe

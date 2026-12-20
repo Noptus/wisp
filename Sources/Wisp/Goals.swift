@@ -59,6 +59,8 @@ enum Goal: Equatable {
   }
 
   private static func site(_ spoken: Substring) -> String? {
+    // Speech endpoints can add a period between a site name and “for”.
+    let spoken = spoken.last == "." ? spoken.dropLast() : spoken
     let name = spoken == "you tube" ? "youtube" : spoken == "git hub" ? "github" : String(spoken)
     return sites[name] == nil ? nil : name
   }

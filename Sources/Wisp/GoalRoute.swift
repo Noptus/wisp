@@ -8,6 +8,8 @@ enum GoalRoute: Equatable {
   case visit(URL)
   case badges(String, OverlayMode)
   case video(String, Int)
+  case shortcut(Key)
+  case nudge(Int)
 
   static func steps(_ goal: Goal) throws -> [GoalRoute] {
     switch goal {
@@ -124,11 +126,14 @@ extension AX {
 extension Engine {
   /// Only an explicit launch can change applications during a goal.
   func pursue(_ goal: Goal) async throws {
-    let route = try GoalRoute.steps(goal)
+    try await pursue(GoalRoute.steps(goal), title: goal.title)
+  }
+
+  func pursue(_ route: [GoalRoute], title: String, origin: AXUIElement? = nil) async throws {
     let version = serial
     let deadline = now() + 24
     var expected = front
-    var pinned: AXUIElement?
+    var pinned: AXUIElement? = origin
     let screen = (NSScreen.screens.first { $0.frame.flipped.contains(pointer) } ?? NSScreen.main)?
       .visibleFrame.flipped
     func verify() throws {
@@ -138,8 +143,34 @@ extension Engine {
     }
     for (i, step) in route.enumerated() {
       try verify()
-      notify("Step \(i+1) of \(route.count)", goal.title)
+      notify("Step \(i+1) of \(route.count)", title)
       switch step {
+      case .shortcut, .nudge:
+        let pid = expected
+        guard browser(pid), let window = pinned else {
+          throw Fault("Use a browser for this command")
+        }
+        if i > 0 { try await Task.sleep(for: .milliseconds(220)) }
+        guard await background({ AX.window(pid) == window && AX.safeFocus(pid) }) else {
+          throw Fault("Browser window changed")
+        }
+        try verify()
+        if case .shortcut(let key) = step {
+          guard TaskPlan.keyPhrases[key] != nil, Motor.key(key, pid: pid) else {
+            throw Fault("Unsupported shortcut")
+          }
+          if key == .back { context.back() }
+        } else if case .nudge(let direction) = step {
+          let point = pointer
+          guard await background({ AX.hit(point, pid: pid) != nil && AX.window(pid) == window }),
+            point == pointer
+          else {
+            throw Fault("Move the pointer over the browser")
+          }
+          try verify()
+          motor.begin(0, 0, direction, true)
+        }
+        await index.clear()
       case .open(let name):
         try await execute(.launch(name))
         try Task.checkCancellation()
@@ -183,18 +214,11 @@ extension Engine {
           }
         }
       case .visit(let url):
-        if !browser(expected) {
-          try await execute(.launch("safari"))
-          expected = front
-        }
+        launching = version
+        defer { if launching == version { launching = nil } }
+        let opened = try await BrowserLaunch.open(url, prefer: expected)
+        expected = opened.processIdentifier
         try verify()
-        guard browser(expected),
-          let application = NSRunningApplication(processIdentifier: expected)?.bundleURL
-        else { throw Fault("Open a browser first") }
-        let opened = try await NSWorkspace.shared.open(
-          [url], withApplicationAt: application, configuration: .init())
-        try verify()
-        guard opened.processIdentifier == expected else { throw Fault("Browser changed") }
         await index.clear()
       case .badges(let host, let mode):
         let pid = expected
@@ -224,7 +248,7 @@ extension Engine {
       }
       try verify()
     }
-    notify("Done", goal.title)
+    notify("Done", title)
   }
 
   private func readyWindow(_ pid: pid_t) async throws -> AXUIElement {

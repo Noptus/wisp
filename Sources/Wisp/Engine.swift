@@ -6,6 +6,7 @@ enum Pending {
   case close(AXUIElement)
   case teach(String, String)
   case search(Goal, AXUIElement)
+  case proposal(ReviewedPlan, AXUIElement)
 }
 struct Approval {
   let pid: pid_t
@@ -39,7 +40,8 @@ struct Approval {
   private var preview: Task<Void, Never>?
   var serial = 0
   var running = false
-  private var launching: Int?
+  var launching: Int?
+  var planner: LocalPlanner?
   var busyVision = false
   var visionExpiry: Task<Void, Never>?
   var snap: Target?
@@ -109,6 +111,8 @@ struct Approval {
   }
   func cancel(clear: Bool = true) {
     serial += 1
+    planner?.cancel()
+    planner = nil
     motor.stop()
     work?.cancel()
     work = nil
@@ -160,11 +164,17 @@ struct Approval {
       if !Task.isCancelled { self?.forget() }
     }
     let start = now()
+    if planner != nil { cancel() }
     let plan = Parser.preservingText(
       Parser.parse(transcript, aliases: aliases), original: transcript,
       spellings: defaults.dictionary(forKey: "spellings") as? [String: String] ?? [:])
     preview?.cancel()
     guard !plan.isEmpty else {
+      if pending == nil, !motor.active, !running, aliases[Parser.clean(transcript)] == nil,
+        suggest(transcript)
+      {
+        return
+      }
       if pending != nil { resetSelection() }
       notify("Try again", "Say Show Grid for precise control")
       return
@@ -289,6 +299,11 @@ struct Approval {
           approval.valid(pid)
         else { throw Fault("Search expired or window changed") }
         try await pursue(goal)
+      case .proposal(let reviewed, let window):
+        guard await background({ AX.window(pid) == window && AX.safeFocus(pid) }), front == pid,
+          !Task.isCancelled, approval.valid(pid)
+        else { throw Fault("Plan expired or window changed") }
+        try await pursue(reviewed.route, title: reviewed.title, origin: window)
       case .teach(let name, let value):
         saveAlias(name, value)
         notify("Learned", name)
@@ -637,10 +652,7 @@ struct Approval {
     return field
   }
   func browser(_ pid: pid_t) -> Bool {
-    [
-      "com.apple.Safari", "com.google.Chrome", "company.thebrowser.Browser", "org.mozilla.firefox",
-      "com.brave.Browser", "com.microsoft.edgemac", "com.apple.SafariTechnologyPreview",
-    ].contains(NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? "")
+    BrowserLaunch.isBrowser(pid)
   }
   func launch(_ name: String) async throws {
     if ["downloads", "desktop", "documents"].contains(name) {

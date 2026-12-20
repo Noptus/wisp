@@ -13,6 +13,7 @@ struct Settings: View {
   @AppStorage("scroll") var scroll = 300.0
   @AppStorage("ramp") var ramp = 0.36
   @AppStorage("snap") var snap = false
+  @AppStorage("localPlanner") var planner = "auto"
   @AppStorage("monitor") var monitor = false
   @AppStorage("visual") var visual = false
   @AppStorage("venus") var venus = false
@@ -155,6 +156,18 @@ struct Settings: View {
       Text(
         "Score one attempt per prompt. Save a private report of recognized words and timings. No audio is saved."
       ).foregroundStyle(.secondary)
+    }
+    Section("Local planner") {
+      Picker("When a command is unclear", selection: $planner) {
+        Text("Automatic").tag("auto")
+        Text("Apple").tag("apple")
+        Text("Qwen3 · MLX").tag("mlx")
+        Text("Off").tag("off")
+      }
+      Text("Review suggestions and say “Confirm action” to proceed.").foregroundStyle(.secondary)
+      Button("Test 50 browser tasks…") { app.openTaskBench() }
+      Text("Compare local models on sample requests. This test never controls other apps.")
+        .foregroundStyle(.secondary)
     }
     if !app.hotkeysReady {
       Text(

@@ -54,7 +54,7 @@ struct TaskPlan: Equatable {
     return true
   }
 
-  private enum Step {
+  enum Step {
     case search(String, String)
     case visit(String)
     case video(Int)
@@ -98,7 +98,7 @@ struct TaskPlan: Equatable {
     }
   }
 
-  private static let keyPhrases: [Key: [String]] = [
+  static let keyPhrases: [Key: [String]] = [
     .back: ["back", "previous page"], .forward: ["forward", "next page"],
     .refresh: ["refresh", "reload"], .next: ["next tab", "tab to the right"],
     .previous: ["previous tab", "prior tab", "tab to the left"],
