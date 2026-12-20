@@ -1,0 +1,77 @@
+# Speaking to WhisperMouse
+
+Hold **Control–Option–Space** for each command or use **Control–Option–C** for a continuous session. Wait for the microphone to start. In conversation mode, leave a short pause between commands. Use **Control–Option–Escape** for an emergency stop, even during recognition.
+
+## Stop, pause or approve
+
+| Say | Effect |
+|---|---|
+| “Stop”, “There”, “Freeze”, “Cancel”, “Never mind” | Stop movement, release a held mouse button, dismiss overlays and cancel pending work. |
+| “Pause listening”, “Stop listening” | End the session. |
+| “Confirm action” | Approve the highlighted request in the same app. The request expires after 12 seconds. |
+
+“Pause” by itself is a media command. “Yes” does not confirm. If you have any doubt about a target, say “Cancel” and pick again. An interruption cannot undo input already delivered.
+
+## Pointer and scroll
+
+| Task | Examples |
+|---|---|
+| Start continuous movement | “Move left”, “Move down”, “Go diagonally down right”, “Move up left” |
+| Nudge | “Up a little”, “Move slightly to the right” |
+| Adjust movement | “Faster”, “Slower”, “Half speed”, “Precision mode”, “Normal speed” |
+| Continue in the last direction | “Keep going”, “A little further” |
+| Click at the pointer | “Click”, “Double click”, “Right click” |
+| Drag | “Drag this”, then “Confirm action”, “Move left”, “Drop it here” |
+| Scroll continuously | “Scroll down”, “Scroll up”, “Start scrolling” |
+| Scroll a short distance | “Scroll down a little”, “Scroll up a little” |
+| Seek a section | “Scroll to the comments”, “Scroll to the top”, “Scroll to the bottom” |
+
+The wheel scrolls the area under the pointer. To move it over the article first, use the grid. “Scroll to the comments” looks for an accessible English comments heading and gives up after a short search. “A little further” makes one small movement. “Keep going” starts continuous movement again. Stopping a drag releases the button where the pointer is.
+
+**Settings → Control** adjusts pointer speed, acceleration and scroll speed. Optional landing assistance can center the pointer on a nearby verified control when stopping. Leave it off for exact positioning.
+
+## Find a target
+
+- **By name** · “Click Settings”, “Select the search bar”, “Click Roman roads”, “Open the second result”. An ordinal depends on the order and labels of visible controls. For “Open the second video” and “Open the second result”, the app estimates which links represent content.
+- **By number** · “Show numbers”, “Show buttons”, “Show links” or “Show clickable things”. Say “Seven”, “Click twelve”, “Double click three” or “Open five in a new tab”. Badges are local to the current page. Say “More numbers” for another page, “Back one level” for the previous page or “Hide numbers” to dismiss.
+- **By position** · Say “Show grid” for the display under the pointer or “Focus on current window” for the active window. “Next display” changes displays. The cells run from 1 at top left to 9 at bottom right. Say “Six”, pause, then “Two”, pause, then “Nine”. Each step moves the pointer into a smaller region. Say “Click” when aligned. Use “Back one level” to widen the area or “Hide grid” to leave it.
+- **By appearance** · With visual search enabled, try “Click the blue button”. Check the highlight. Every OCR or model suggestion requires “Confirm action”. Use the grid if visual search is unavailable or inaccurate.
+
+A numbered badge selects a control. A grid number only moves the pointer. A click may be blocked when the app cannot verify the control or location.
+
+## Corrections and repeats
+
+| Say | Meaning |
+|---|---|
+| “The other one”, “The second one” | Choose from recent candidates. Several choices can produce another set of badges. |
+| “The one below”, “The one above”, “No, I meant the left one” | Look for a nearby control or disambiguate visible choices. |
+| “That button again”, “Open it in a new tab” | Try to find the recent control again in the active window. |
+| “Same thing”, “Do that twice” | Repeat a supported movement, speed, window, zoom, tab navigation, seek or volume command. |
+
+If a click opened a page, say “Go back” and wait for the results to reappear before saying “The other one.” The app tries to find the earlier candidates again. Use “Show links” if the layout or names have changed.
+
+## Browsing, text and apps
+
+| Task | Examples and limits |
+|---|---|
+| Open an installed app or folder | “Open Safari”, “Switch to Finder”, “Open Preview”, “Go to Downloads”, “Open Documents”, “Open Desktop”. The launch list is in [Intent.swift](../Sources/Wisp/Intent.swift). |
+| Open a site | “Go to YouTube”, “Open Wikipedia”, “Go to example dot com”. This opens an HTTPS domain. |
+| Browse | “Go back”, “Forward”, “Refresh”, “Address bar”, “Find”, “Next tab”, “Previous tab”, “New tab”, “Close tab”. Check the current tab before confirming a close. |
+| Display and media | “Zoom in”, “Zoom out”, “Full screen”, “Play”, “Pause”, “Volume up”, “Volume down”, “Skip forward a little”, “Rewind”. Play and pause both toggle macOS media playback. Seeking sends an arrow key in a browser and depends on player focus. |
+| Enter text | Focus a regular editable field first. “Type local voice control” inserts words. “Search for Roman roads” types the query, then asks before pressing Return. Sites can send suggestions while you type. |
+| Work with selections | “Select all”, “Copy”. In Finder, “Select the three most recent PDFs” selects up to three PDFs from Downloads by modification date. “Show me their information” sends Get Info. |
+| Arrange windows | “Put this window on the left”, “Move window right”, “Center window”, “Maximize this window”, “Open Preview on the right”, “Switch applications”. Some windows restrict resizing. Preview may need a document open before it has a window to move. |
+
+Text entry uses the command normalizer. Expect lowercase text and changes to punctuation and accents. Keep confidential information out of dictated text and saved phrases.
+
+## Personal shortcuts
+
+In **Settings → Shortcuts**, enter a phrase such as “Reading mode” and a supported command such as “Enter full screen and start scrolling”. Save it, then use the phrase on its own. You can also say “When I say dashboard, open this application” while a supported application is active. Check the prompt and say “Confirm action”.
+
+Join up to four supported actions with “and” or “and then”. The app checks the plan before executing it. If a step needs confirmation or numbered selection, the sequence stops there. Issue the remaining commands separately. Allow pages and apps to load between commands.
+
+If the transcript repeatedly shows the same wrong words, enable **Show live transcript** under **Voice**. In practice, say the troublesome phrase and choose **Correct…** after it finishes. Enter a supported command and save. This maps an entire phrase to a command. Choose distinctive phrases that are unlikely to occur in ordinary conversation.
+
+## Basic French commands
+
+With TDT v3 active, enable **Voice → Recognize basic French commands**. Try “Ouvre Safari”, “Affiche la grille”, “Deux”, “Clique”, “Défile vers le bas”, “Moins vite”, “Arrête” and “Retour”. This is a small translation table for final transcripts. English remains available. Use “Confirm action” for confirmations and the emergency shortcut for immediate cancellation.

@@ -1,0 +1,58 @@
+# WhisperMouse
+
+Control a Mac by voice from the menu bar. Say “Scroll down,” adjust the speed with “Slower,” then say “Stop.” Select visible controls by name, by number or by narrowing a grid around the pointer.
+
+This is an early Apple silicon build. Speech recognition, command matching and optional screen analysis run on your Mac after setup. No account or API key is required. Recognition errors can cause real actions. Start in practice mode and keep **Control–Option–Escape** within reach.
+
+![WhisperMouse settings and permission checks](docs/onboarding.png)
+
+## Install from source
+
+Use an Apple silicon Mac with macOS 14 or later, a microphone, and Swift 6.2 or newer. [Apple’s Command Line Tools](https://developer.apple.com/documentation/xcode/installing-the-command-line-tools) are enough if they include that Swift version. If you have an older SDK, check that it supports your target OS.
+
+1. Open Terminal in the project folder containing `Package.swift`.
+2. Read the [model licenses](Resources/ThirdParty.md). The default setup downloads approximately 707 MB of speech weights from Hugging Face, in addition to the build dependencies.
+3. Run the installer while connected to the internet.
+
+```sh
+scripts/install.sh
+```
+
+The installer builds a release app, verifies speech files, installs to `~/Applications/WhisperMouse.app` and launches it. To update, quit WhisperMouse from its menu and rerun the installer. To launch again, double-click the app or run `open "$HOME/Applications/WhisperMouse.app"`. Look for the circular waveform in the menu bar.
+
+## First minute
+
+1. Open **Settings → Start**. Choose **Set up** for Microphone and approve the macOS prompt. Wait for **On-device voice control** to appear.
+2. Enable **Practice without controlling other apps**. Hold **Control–Option–Space**, wait for the practice indicator, say “Show grid” and release. Repeat for “Six” and “Stop.” Practice checks recognition without driving another app.
+3. Turn practice off. Enable **WhisperMouse** under **System Settings → Privacy & Security → Accessibility**. Use **Check again** in the app, or reopen it if macOS asks. Leave Screen Recording off unless you want visual search.
+4. Open [the local practice page](Benchmarks/playground/index.html) in Safari. From the project folder you can run `open -a Safari Benchmarks/playground/index.html`. Press **Control–Option–C** once. Try “Select the search bar,” “Search for the history of the Roman Empire,” then “Confirm action” if the field and request are correct. Try “Show links” and say a badge number. The page footer reports the last control activated.
+5. Say “Pause listening” to end the session. Use **Control–Option–Escape** to stop automation and listening immediately. Physical input can also interrupt a session.
+
+| Control | Behavior |
+|---|---|
+| Hold Control–Option–Space | Speak one command, release to finalize. Change the shortcut under **Voice**. |
+| Control–Option–C | Start or end a conversation. Speak one command at a time. |
+| “Stop” | Stop movement, release a drag and cancel pending work. Conversation stays active. |
+| “Confirm action” | Approve the current request after checking the highlighted target. Say “Cancel” if unsure. |
+| Control–Option–Escape | Emergency stop. Cancels pending actions and listening. |
+
+For wrong words, missed numbers or a slow microphone, see [speech troubleshooting](docs/troubleshooting.md#a-word-is-wrong-or-missing). Practice has a **Correct…** button that lets you save a recurring mishearing as a shortcut.
+
+## Optional visual search
+
+Names and numbered badges use macOS Accessibility. The grid works without a vision model. For labels missed by Accessibility, allow **Screen & System Audio Recording** for WhisperMouse and enable **Apple Vision** under **Models**.
+
+For unlabeled icons, install [uv](https://docs.astral.sh/uv/getting-started/installation/) and run `scripts/vision.sh`. This adds a private Python environment and the optional UI-Venus 2B model, about 2.5 GB of weights. Enable UI-Venus under **Models**. The first request loads the model. Check each highlighted point before confirming.
+
+## Limits
+
+- Conversation can pick up speakers or other people. Use headphones or push-to-talk when playing media. Releasing push-to-talk finalizes the command. Say “Stop” to end continuous motion.
+- “Open the second result” depends on how an app exposes its links. Page chrome, ads and repeated links can affect the count. “Show links” lets you check.
+- Some apps expose few controls or restrict clicks and window movement. Even a grid click can be refused if WhisperMouse cannot verify its target.
+- Keep passwords, authentication codes and financial decisions out of voice control. Read [privacy and safety](docs/privacy.md) before granting permissions.
+
+## Project guide
+
+[Commands](docs/commands.md) · [Troubleshooting](docs/troubleshooting.md) · [Architecture](docs/architecture.md) · [Research](docs/research.md) · [Benchmarks](docs/benchmarks.md) · [Roadmap](docs/roadmap.md)
+
+WhisperMouse is licensed under [MIT](LICENSE). See [third-party notices and model licenses](Resources/ThirdParty.md) for FluidAudio, the separate model terms and optional dependencies.
