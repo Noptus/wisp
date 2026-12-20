@@ -9,6 +9,7 @@ import SwiftUI
   private var item: NSStatusItem!
   var window: NSWindow?
   private var mic: Microphone?
+  private var test: PracticeSession?
   private var worker: Task<Void, Never>?
   private var preload: Task<Void, Never>?
   private var timeout: Timer?
@@ -97,7 +98,7 @@ import SwiftUI
     prefs.register(defaults: [
       "speed": 440.0, "scroll": 300.0, "ramp": 0.36, "silence": 320.0, "timeout": 180.0,
       "transcript": true, "tdt": true, "gpuSpeech": SecondPass.installed, "adaptive": true,
-      "threshold": 0.0015,
+      "threshold": 0.0015, "rightShift": true,
     ])
     aliases = prefs.dictionary(forKey: "aliases") as? [String: String] ?? [:]
     spellings = prefs.dictionary(forKey: "spellings") as? [String: String] ?? [:]
@@ -105,8 +106,15 @@ import SwiftUI
     item.menu = NSMenu()
     item.menu?.delegate = self
     icon()
+    keys.rightShiftEnabled = prefs.bool(forKey: "rightShift")
+    keys.rightShiftTap = { [weak self] in self?.toggleSession() }
     keys.press = { [weak self] id, down in
       guard let self else { return }
+      if let test = self.test {
+        if down && id == 0 { test.pause() }
+        if down && id == 2 { test.toggle() }
+        return
+      }
       switch id {
       case 0: if down { self.halt() }
       case 1:
@@ -170,6 +178,10 @@ import SwiftUI
     exitSignal = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
     exitSignal?.setEventHandler { NSApp.terminate(nil) }
     exitSignal?.resume()
+    if args.contains("--practice50") {
+      openPracticeTest()
+      return
+    }
     load()
     if !prefs.bool(forKey: "introduced") || args.contains("--settings") {
       settings()
@@ -266,7 +278,7 @@ import SwiftUI
     }
   }
   func load(download: Bool = false) {
-    guard !busy, !live else { return }
+    guard test == nil, !busy, !live else { return }
     let useTDT = prefs.bool(forKey: "tdt")
     if !useTDT { stopRepair() }
     ready = false
@@ -308,6 +320,7 @@ import SwiftUI
     model = "Unloaded · choose Load to warm speech"
   }
   func icon() {
+    let live = self.live || test?.active == true
     item.button?.image = NSImage(
       systemSymbolName: live ? "waveform.circle.fill" : "waveform.circle",
       accessibilityDescription: "WhisperMouse")
@@ -320,20 +333,56 @@ import SwiftUI
       let entry = menu.addItem(withTitle: text, action: selector, keyEquivalent: "")
       entry.target = self
     }
+    if let test {
+      if test.active { add("Pause test", #selector(halt)) }
+      add("Show 50-command test…", #selector(settings))
+      add("Quit WhisperMouse", #selector(quit))
+      return
+    }
     add(
       live
         ? "● Listening" : "Hold " + Hotkeys.choices[prefs.integer(forKey: "hotkey")] + " to talk",
       nil)
-    add(live ? "Pause listening    ⌃⌥C" : "Start conversation    ⌃⌥C", #selector(toggleSession))
+    let key = keys.rightShiftEnabled ? "Right Shift" : "⌃⌥C"
+    add((live ? "Pause listening    " : "Start conversation    ") + key, #selector(toggleSession))
     add("Emergency stop    ⌃⌥Esc", #selector(halt))
     menu.addItem(.separator())
     if !ready { add(model, nil) }
     if prefs.bool(forKey: "monitor") { add(timing, nil) }
+    add("50-command test…", #selector(openPracticeTest))
     add("Settings…", #selector(settings))
     add("Quit WhisperMouse", #selector(quit))
   }
   @objc func quit() { NSApp.terminate(nil) }
+  @objc func openPracticeTest() {
+    if let test {
+      test.present()
+      return
+    }
+    guard !busy else {
+      show("Preparing speech", "Try again shortly")
+      return
+    }
+    halt()
+    window?.orderOut(nil)
+    unload()
+    let practiceWindow = PracticeSession()
+    test = practiceWindow
+    practiceWindow.inputChanged = { [weak self] in self?.icon() }
+    practiceWindow.closed = { [weak self] in
+      guard let self else { return }
+      self.test = nil
+      self.icon()
+      self.settings()
+      self.load()
+    }
+    practiceWindow.open()
+  }
   @objc func settings() {
+    if let test {
+      test.present()
+      return
+    }
     diagnose()
     if window == nil {
       let w = NSWindow(
@@ -377,9 +426,14 @@ import SwiftUI
     prefs.set(spellings, forKey: "spellings")
   }
   @objc func toggleSession() {
+    if let test {
+      test.toggle()
+      return
+    }
     if live { halt() } else { begin(true) }
   }
   func begin(_ conversation: Bool) {
+    guard test == nil else { return }
     guard keys.registered(0), conversation || keys.registered(1) else {
       show(
         "Shortcut conflict",
@@ -646,6 +700,7 @@ import SwiftUI
     show("Finishing", "")
   }
   @objc func halt() {
+    test?.pause()
     engine.forget()
     gpuCorrection?.cancel()
     gpuCorrection = nil

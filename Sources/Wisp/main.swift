@@ -11,7 +11,7 @@ if ["--render-onboarding", "--mic-test", "--lab"].contains(args.first ?? "") {
   exit(0)
 }
 if args.first?.hasPrefix("--") == true && !args.contains("--settings")
-  && !args.contains("--diagnostics")
+  && !args.contains("--diagnostics") && !args.contains("--practice50")
 {
   Task {
     do {

@@ -71,6 +71,10 @@ enum Tests {
     Target(pid: 7, name: name, role: "AXLink", rect: CGRect(x: x, y: y, width: 160, height: 24))
   }
   @MainActor static func check() async throws {
+    try verify(Hotkeys.checkRightShiftGesture(), "tap Right Shift, reject typing and chords")
+    try checkPracticeRun()
+    try checkPracticeReport()
+    print("50-command practice and report tests passed")
     let truth = try expected()
     var latencies = [Double]()
     var errors = 0

@@ -3,6 +3,7 @@ import SwiftUI
 
 struct Settings: View {
   @ObservedObject var app: App
+  @AppStorage("rightShift") var rightShift = true
   @AppStorage("hotkey") var shortcut = 0
   @AppStorage("device") var input = ""
   @AppStorage("timeout") var timeout = 180.0
@@ -98,7 +99,7 @@ struct Settings: View {
     }
     Section {
       Text(
-        "Hold \(Hotkeys.choices[shortcut]). Wait for “Listening”, speak, then release. For hands-free control, press ⌃⌥C once and say “pause listening” to finish."
+        "Hold \(Hotkeys.choices[shortcut]). Wait for “Listening”, speak, then release. For hands-free control, \(rightShift ? "tap Right Shift" : "press ⌃⌥C") and say “pause listening” to finish."
       ).fixedSize(horizontal: false, vertical: true)
       Toggle("Practice without controlling other apps", isOn: $app.practice)
         .onChange(of: app.practice) { _, _ in
@@ -148,6 +149,12 @@ struct Settings: View {
     } header: {
       Text("First commands")
     }
+    Section("Recognition test") {
+      Button("Open 50-command test…") { app.openPracticeTest() }.disabled(app.busy)
+      Text(
+        "Score one attempt per prompt. Save a private report of recognized words and timings. No audio is saved."
+      ).foregroundStyle(.secondary)
+    }
     if !app.hotkeysReady {
       Text(
         !app.keys.registered(0)
@@ -160,6 +167,8 @@ struct Settings: View {
   }
   @ViewBuilder var voice: some View {
     Section("Listening") {
+      Toggle("Tap Right Shift to start or pause listening", isOn: $rightShift)
+        .onChange(of: rightShift) { _, value in app.keys.rightShiftEnabled = value }
       Picker("Hold to talk", selection: $shortcut) {
         ForEach(Hotkeys.choices.indices, id: \.self) { Text(Hotkeys.choices[$0]).tag($0) }
       }.onChange(of: shortcut) { _, _ in app.register() }

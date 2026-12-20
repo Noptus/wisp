@@ -160,6 +160,7 @@ final class StreamDecoder {
   var voiceThreshold: Float = 0.0015
   var lastFlush = 0.0
   var lastPause = 0.0
+  var lastVoicedMS = 0.0
   var lastPartial = 0.0
   var firstVoice = 0.0
 
@@ -276,6 +277,7 @@ final class StreamDecoder {
   func finalize() async throws -> String {
     let start = now()
     lastPause = Double(quiet) / 16
+    lastVoicedMS = Double(voice) / 16
     if voice >= 640 && speechEnergy > voiceThreshold {
       try await drain()
       // Flush right context when the user releases the shortcut mid-syllable.
@@ -292,6 +294,11 @@ final class StreamDecoder {
     repairSamples = allowRepair && voice >= 1280 && utterance.count < 160_000 ? utterance : []
     let result = text.trimmingCharacters(in: .whitespacesAndNewlines)
     await model.reset()
+    lastFlush = finalizer == nil ? (now() - start) * 1000 : decodeMs
+    resetUtterance()
+    return result
+  }
+  func resetUtterance() {
     pending = [Float](repeating: 0, count: 3200)
     utterance.removeAll()
     voice = 0
@@ -299,10 +306,8 @@ final class StreamDecoder {
     length = 0
     text = ""
     speechEnergy = 0
-    lastFlush = finalizer == nil ? (now() - start) * 1000 : decodeMs
     draft = nil
     decodeMs = 0
-    return result
   }
 }
 

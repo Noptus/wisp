@@ -34,6 +34,29 @@ struct PracticeRun {
 
   init() {}
 
+  // Recreate the scene implied by the preceding prompts even if recognition missed a step.
+  // Never send the expected word to a decoder.
+  var gridActive: Bool {
+    for row in rows.reversed() {
+      switch Parser.parse(row.expected).first {
+      case .number: continue
+      case .show(.grid): return true
+      default: return false
+      }
+    }
+    return false
+  }
+  var moving: Bool {
+    for row in rows.reversed() {
+      switch Parser.parse(row.expected).first {
+      case .speed: continue
+      case .motion(_, _, false), .scroll(_, false), .comments: return true
+      default: return false
+      }
+    }
+    return false
+  }
+
   var complete: Bool { rows.count == Self.prompts.count }
   var next: String? { complete ? nil : Self.prompts[rows.count] }
   var matched: Int { rows.filter(\.matched).count }
@@ -113,6 +136,9 @@ extension Tests {
           && !Parser.sensitive(prompt),
         "practice prompt \(index + 1)")
       try verify(run.next == prompt, "practice order")
+      if index == 10 || index == 12 { try verify(run.moving, "continuous movement context") }
+      if index == 13 { try verify(!run.moving, "stopped context") }
+      if (46...49).contains(index) { try verify(run.gridActive, "grid context") }
       run.record(heard: prompt, plan: plan, elapsedMS: nil, source: "test")
       try verify(run.rows.last?.id == index + 1, "practice numbering")
     }
