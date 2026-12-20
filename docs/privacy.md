@@ -7,17 +7,20 @@
 | Data | Handling |
 |---|---|
 | Microphone audio | Speech capture runs during a held shortcut or a listening session, with a short tail on release. The decoder keeps a rolling buffer and the current utterance in memory. It does not write microphone recordings. |
-| Speech | Local Core ML models produce partial and final text. The app can show these on screen. It does not maintain a transcript log. Turn off **Voice → Show live transcript** when sharing a screen. |
-| Controls and history | Current and recent control names, positions, action state and navigation candidates can stay in memory during the session. Ending the session clears working context. |
+| Speech | Local Core ML models produce partial and final text. The app can show these on screen. It does not maintain a transcript log. Turn off **Voice → Show live transcript** when sharing a screen. Approval prompts and target labels may still appear. |
+| GPU speech | When installed and enabled, the local Qwen worker can receive a short unclear utterance in memory and a flag for number vocabulary. It runs offline. No app content or saved shortcuts are added to its prompt. |
+| Controls and history | Recent control labels, positions, movement and navigation candidates can stay in memory across commands and app switches. “Stop” and releasing push-to-talk preserve this context. “Pause listening” or the emergency shortcut clears it. |
 | Screenshots | Optional visual search processes a foreground window in memory. Local OCR and the optional vision worker can see content throughout that image. No screenshot archive is created. |
 | Preferences | macOS preferences store shortcut choice, input, speed, model options and explicitly saved phrases. A saved phrase and its command are plain text. Remove them under **Shortcuts**. |
-| Models | Speech files, optional vision weights and the Python environment live under `~/Library/Application Support/WhisperMouse/`. They remain after quitting. |
+| Models | Speech files, optional vision weights and private Python environments live under `~/Library/Application Support/WhisperMouse/`. They remain after quitting. |
+
+The optional speech and vision workers communicate through local pipes. A worker can retain its most recent request in memory until the next request or shutdown. Pausing listening does not guarantee immediate erasure of memory buffers.
 
 WhisperMouse has no remote control server, cloud inference fallback, analytics or background training. It has no speaker verification. Anyone speaking within range, including someone in a video, may trigger actions while listening. For a shared room, use headphones and push-to-talk. Pause before leaving the Mac. An active conversation can attempt to resume after sleep.
 
 ## What goes online
 
-The initial build retrieves Swift dependencies and the installer downloads pinned speech artifacts from Hugging Face. The optional vision installer downloads Python packages and model files. **Models → Download & verify** may fetch missing or damaged files. These downloads expose the normal request metadata to their hosts.
+The initial build retrieves Swift dependencies and the installer downloads pinned speech artifacts from Hugging Face. The optional speech and vision installers download Python packages and model files. **Models → Download & verify** may fetch missing or damaged Parakeet files. Benchmark comparison and setup scripts can download additional models and build dependencies. These downloads expose the normal request metadata to their hosts.
 
 Commands can interact with online apps. Opening a site sends a browser request. Typing in a search field can trigger suggestions or autosave before you press Return. The receiving app controls those behaviors. Opening websites, attachments or documents can have side effects independently of WhisperMouse.
 
@@ -40,8 +43,6 @@ WhisperMouse asks for separate confirmation for visual clicks, risky labels, rig
 
 ## Testing and removal
 
-The optional replay tools read clips you specify and can print both filenames and transcripts. The synthetic speech script writes generated WAV files under `.bench/`. Do not commit recordings, screenshots or diagnostic logs containing private information.
+The optional replay tools read clips you specify and can print both filenames and transcripts. The synthetic benchmark writes generated WAV files and replay logs under `.bench/`. The explicit `scripts/live-test.sh --mic-test` diagnostic captures microphone timing with no recognition or saved audio. The `--lab` option opens an isolated test window and can exercise screen capture with existing permissions. Both diagnostics collect output in a temporary directory, then move the logs to `.bench/`. Review logs before sharing and keep private recordings, screenshots and transcripts out of Git.
 
-To uninstall, turn off **Control → Launch at login** if enabled, quit from the menu bar, revoke permissions and move `~/Applications/WhisperMouse.app` to the Trash. To reclaim the model space, remove only WhisperMouse’s Application Support folder. Remove saved phrases in Settings before uninstalling if you do not want them retained in preferences.
-
-When GPU speech is installed and enabled, one unclear utterance can be sent in memory to the local Qwen Python process. The worker runs offline. It has no network listener. A fixed numbered vocabulary is selected while the grid or badges are visible. No app content or saved aliases are sent to the model. The microphone timing diagnostic runs only when invoked and records numerical delays, with no recognition or saved audio.
+To uninstall, turn off **Control → Launch at login** if enabled, quit from the menu bar, revoke permissions and move `~/Applications/WhisperMouse.app` to the Trash. To reclaim the model space, remove only WhisperMouse’s Application Support folder. Remove saved phrases in Settings before uninstalling if you do not want them retained in preferences. Build products and update backups in `dist/`, and any benchmark data in `.bench/`, remain in your project folder.

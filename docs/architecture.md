@@ -4,12 +4,22 @@ WhisperMouse is a Swift Package Manager executable called `Wisp`. The [build scr
 
 ## Speech and interruption
 
-1. [Speech.swift](../Sources/Wisp/Speech.swift) uses AVFoundation to capture mono 16 kHz floating-point samples on a dedicated queue. A bounded asynchronous stream connects capture to one decoder per session. Overflow ends the session to avoid acting on a backlog.
-2. The decoder uses frame energy, a noise estimate and the selected sensitivity to detect speech. A rolling buffer preserves the beginning of a word. FluidAudio streams the 160 ms Parakeet Realtime model. Its partial transcripts can interrupt the motor or start an Accessibility lookup for highlighting.
-3. Conversation mode ends a command after a configurable quiet interval. Adaptive timing shortens the wait for brief controls and allows extra time after incomplete prefixes. Push-to-talk waits for release and captures a short tail. By default TDT v3 decodes the complete utterance. The streaming model can also finalize alone.
-4. App forwards a final transcript once, suppressing a second action when an interrupt already fired. Practice mode sends the result to the walkthrough. Each consumer checks its session identifier before updating state. A new consumer waits for its predecessor before resetting the shared model.
+1. [Speech.swift](../Sources/Wisp/Speech.swift) uses AVFoundation to capture mono 16 kHz floating-point samples on a dedicated queue. A bounded asynchronous stream connects capture to one decoder per session. The consumer splits packets into 20 ms frames, including larger packets from Bluetooth devices. Overflow or a frame more than one second behind ends the session.
+2. The decoder uses frame energy, a noise estimate and the selected sensitivity to detect speech. Once input is running, a rolling 200 ms buffer helps preserve word onsets. FluidAudio streams the 160 ms Parakeet Realtime model. Its partial transcripts can interrupt the motor or start an Accessibility lookup for highlighting.
+3. By default Parakeet TDT v3 decodes the complete utterance. Push-to-talk waits for release, captures at least 105 ms more audio to accommodate delayed packets and flushes the last partial frame. Conversation mode waits for a configurable quiet interval. The streaming model can also finalize alone.
+4. The app suppresses duplicate dispatch after a partial interrupt. A command belongs to the app that had focus at speech onset. Switching away and back invalidates the utterance. Interrupts remain available across app changes. Practice mode sends the result to the walkthrough. Each consumer checks its session identifier before updating state. A new consumer waits for its predecessor before resetting the shared model.
+
+With adaptive timing enabled in conversation, TDT can draft a result after 180 ms of quiet. New speech discards that draft. With the default 320 ms setting, a short recognized command can finish after 260 ms of quiet. Stop and pause-listening commands can finish after 200 ms. Unrecognized phrases, incomplete prefixes, dictation, searches and potentially unfinished commands such as “Click” or “Pause” get at least 480 ms. These are silence thresholds. Device buffering, model time and dispatch also affect what the user experiences.
 
 The emergency hotkey takes a separate path. It calls the main-actor stop handler directly. The handler stops the motor, releases a synthetic drag, revokes pending approvals, cancels asynchronous work, forgets session context and requests microphone shutdown. Swift task cancellation is cooperative. A Core ML prediction may finish in the background. Results must still pass cancellation, session or generation checks before dispatch.
+
+## Optional GPU speech recheck
+
+When the primary final transcript is empty or has no recognized command after corrections and aliases, [SecondPass.swift](../Sources/Wisp/SecondPass.swift) can send the utterance to a warm [Qwen3-ASR worker](../Resources/recognize.py) through standard input. It requires TDT, at least 80 ms of detected speech, less than ten seconds of buffered audio, no pending approval and no detected sensitive phrase. The worker receives mono samples and a flag selecting a fixed command or number vocabulary. A valid primary command skips this step even when it was misheard.
+
+The primary decoder keeps listening. A new utterance cancels the recheck. Before dispatch, the app checks session, command generation, frontmost app, practice state and a 1.6 second time limit. When motion is idle, the pointer must still be within three points of its starting position.
+
+A recheck may stop or pause, adjust active movement speed, toggle media playback or precision, change overlays or select a grid cell. It cannot confirm, learn, type, start motion, click a control or run a sequence. Practice accepts more commands for feedback without dispatch. A 150 second timer checks whether listening has stopped before releasing the worker. Memory pressure can also unload it. Primary speech stays available while it reloads.
 
 ## Routing and execution
 
@@ -23,7 +33,13 @@ The emergency hotkey takes a separate path. It calls the main-actor stop handler
 | [Context.swift](../Sources/Wisp/Context.swift) | Stores a bounded set of recent window contexts, ordered candidates, recent targets, navigation snapshots, prior actions and movement. A stored bookmark describes a target by label, role and bounds. Resolving a reference requires fresh controls. |
 | [Overlay.swift](../Sources/Wisp/Overlay.swift) | Presents nonactivating panels that pass mouse input through to the active app. It converts global top-left screen points to each display’s local coordinates. |
 
-A recent index can satisfy repeated queries for the same app and window geometry. Explicit number requests refresh it. App changes and several actions invalidate it. Large pages can outgrow the traversal budget. The cache is a hint, and a visible badge never guarantees a successful click.
+The index can answer repeated queries for up to 1.6 seconds while the app, window and bounds match. Explicit number requests refresh it. App changes and several actions invalidate it. Large pages can outgrow the traversal budget. The cache is a hint, and a visible badge never guarantees a successful click.
+
+## Following a reference
+
+The engine keys context by process and focused Accessibility window. It keeps up to six window records. A record tracks six recent targets, up to 64 ordered alternatives before ordinal selection, four link selections with their alternatives for Back, and recent action and movement state. Switching apps clears live selections and pending approvals. Returning to a window can restore the descriptions. Records older than two minutes are discarded on restore. Two minutes without a command also clears the engine’s working context.
+
+A relative command requests a fresh Accessibility list. Bookmarks match by name and role, with the closest prior position first. Multiple matches can yield numbered choices. Unlabeled controls and visual suggestions are poor references. A confirmed click still runs target validation. See [the command guide](commands.md#corrections-and-repeats) for an example.
 
 ## Optional screen analysis
 
@@ -37,9 +53,3 @@ If OCR fails and the user has enabled UI-Venus, the app starts [ground.py](../Re
 - **New action** · Define a typed case. Decide whether it needs a scene, confirmation, a replay restriction and a cancellation check after each suspension. Test an app switch, a stale target and a rejected command.
 - **New recognizer** · Keep the microphone and the final dispatch gate. Compare the candidate on the same recorded inputs, measuring false actions and endpoint delay separately. Do not mix synthetic results with live microphone results.
 - **Future learning** · Keep demonstrations and training samples outside normal sessions. Require explicit opt-in, a preview and deletion controls before introducing any persistent recorder.
-
-## GPU speech recheck
-
-[SecondPass.swift](../Sources/Wisp/SecondPass.swift) sends ambiguous audio under ten seconds to a warmed [Qwen worker](../Resources/recognize.py) through standard input. A frame-energy threshold and minimum voiced duration precede this step. The worker sees mono samples and a boolean selecting a fixed command or number vocabulary. Neither app text nor the screen enters this prompt. The main decoder keeps listening. A new utterance, interruption, app switch, newer command or late result prevents dispatch.
-
-The second pass may stop or pause, adjust active movement speed, toggle media playback or precision, change overlays or select a grid cell. It cannot confirm, learn, type, issue a named or numbered click or run a sequence. Practice accepts a wider set for feedback without dispatch. GPU speech can unload after 150 seconds outside listening or on memory pressure. The next session falls back to primary speech while it reloads.

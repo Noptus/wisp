@@ -1,13 +1,13 @@
 # Speaking to WhisperMouse
 
-Hold **Control–Option–Space** for each command or use **Control–Option–C** for a continuous session. Wait for the microphone to start. In conversation mode, leave a short pause between commands. Use **Control–Option–Escape** for an emergency stop, even during recognition.
+Hold **Control–Option–Space** for each command or use **Control–Option–C** for a continuous session. Wait for **Listening** or **Practice** before speaking. Release push-to-talk after the last sound. Release finalizes the command and can leave movement running. In conversation mode, leave a short pause between commands. Use **Control–Option–Escape** for an emergency stop, even during recognition.
 
 ## Stop, pause or approve
 
 | Say | Effect |
 |---|---|
-| “Stop”, “There”, “Freeze”, “Cancel”, “Never mind” | Stop movement, release a held mouse button, dismiss overlays and cancel pending work. |
-| “Pause listening”, “Stop listening” | End the session. |
+| “Stop”, “There”, “Freeze”, “Cancel”, “Never mind” | Stop movement, release a held mouse button, dismiss overlays and cancel pending work. Conversation stays open. |
+| “Pause listening”, “Stop listening” | End the session and forget recent targets and movement. |
 | “Confirm action” | Approve the highlighted request in the same app. The request expires after 12 seconds. |
 
 “Pause” by itself is a media command. “Yes” does not confirm. If you have any doubt about a target, say “Cancel” and pick again. An interruption cannot undo input already delivered.
@@ -26,14 +26,14 @@ Hold **Control–Option–Space** for each command or use **Control–Option–C
 | Scroll a short distance | “Scroll down a little”, “Scroll up a little” |
 | Seek a section | “Scroll to the comments”, “Scroll to the top”, “Scroll to the bottom” |
 
-The wheel scrolls the area under the pointer. To move it over the article first, use the grid. “Scroll to the comments” looks for an accessible English comments heading and gives up after a short search. “A little further” makes one small movement. “Keep going” starts continuous movement again. Stopping a drag releases the button where the pointer is.
+The wheel scrolls the area under the pointer. To move it over the article first, use the grid. “Scroll down to the comments” looks for a visible English comments heading or label exposed through Accessibility. It stops on a match or after about nine seconds. Say “Stop” to end the search early. “A little further” makes one small movement. “Keep going” starts continuous movement again. Stopping a drag releases the button where the pointer is.
 
 **Settings → Control** adjusts pointer speed, acceleration and scroll speed. Optional landing assistance can center the pointer on a nearby verified control when stopping. Leave it off for exact positioning.
 
 ## Find a target
 
 - **By name** · “Click Settings”, “Select the search bar”, “Click Roman roads”, “Open the second result”. An ordinal depends on the order and labels of visible controls. For “Open the second video” and “Open the second result”, the app estimates which links represent content.
-- **By number** · “Show numbers”, “Show buttons”, “Show links” or “Show clickable things”. Say “Seven”, “Click twelve”, “Double click three” or “Open five in a new tab”. Badges are local to the current page. Say “More numbers” for another page, “Back one level” for the previous page or “Hide numbers” to dismiss.
+- **By number** · “Show numbers”, “Show buttons”, “Show links” or “Show clickable things”. Say “Seven”, “Click twelve”, “Double click three” or “Open five in a new tab”. Each page has up to 24 badges. The same number can point to a different control after paging. Say “More numbers” for another page, “Back one level” for the previous page or “Hide numbers” to dismiss.
 - **By position** · Say “Show grid” for the display under the pointer or “Focus on current window” for the active window. “Next display” changes displays. The cells run from 1 at top left to 9 at bottom right. Say “Six”, pause, then “Two”, pause, then “Nine”. Each step moves the pointer into a smaller region. Say “Click” when aligned. Use “Back one level” to widen the area or “Hide grid” to leave it.
 - **By appearance** · With visual search enabled, try “Click the blue button”. Check the highlight. Every OCR or model suggestion requires “Confirm action”. Use the grid if visual search is unavailable or inaccurate.
 
@@ -48,7 +48,9 @@ A numbered badge selects a control. A grid number only moves the pointer. A clic
 | “That button again”, “Open it in a new tab” | Try to find the recent control again in the active window. |
 | “Same thing”, “Do that twice” | Repeat a supported movement, speed, window, zoom, tab navigation, seek or volume command. |
 
-If a click opened a page, say “Go back” and wait for the results to reappear before saying “The other one.” The app tries to find the earlier candidates again. Use “Show links” if the layout or names have changed.
+Try “Open the second result”, then “Go back”. Wait for the list to reappear and say “No, the other one”. If more than one alternative remains, pick a badge by number. If you meant a neighbor in the list, try “The one below”.
+
+Switching apps dismisses the active selection and cancels pending confirmations. Return to the same window within two minutes to try a follow-up. WhisperMouse looks for the earlier controls again using their labels, roles and positions. If names changed or a new window opened, use “Show links” to start over. Visual suggestions are excluded from this history.
 
 ## Browsing, text and apps
 
@@ -56,7 +58,7 @@ If a click opened a page, say “Go back” and wait for the results to reappear
 |---|---|
 | Open an installed app or folder | “Open Safari”, “Switch to Finder”, “Open Preview”, “Go to Downloads”, “Open Documents”, “Open Desktop”. The launch list is in [Intent.swift](../Sources/Wisp/Intent.swift). |
 | Open a site | “Go to YouTube”, “Open Wikipedia”, “Go to example dot com”. This opens an HTTPS domain. |
-| Browse | “Go back”, “Forward”, “Refresh”, “Address bar”, “Find”, “Next tab”, “Previous tab”, “New tab”, “Close tab”. Check the current tab before confirming a close. |
+| Browse | “Go back”, “Forward”, “Refresh”, “Address bar”, “Find”, “Next tab”, “Previous tab”, “New tab”, “Close tab”. Close tab requires a supported browser and confirmation. If the cursor is in an editable field, Back or Forward may move the insertion point instead of navigating. |
 | Display and media | “Zoom in”, “Zoom out”, “Full screen”, “Play”, “Pause”, “Volume up”, “Volume down”, “Skip forward a little”, “Rewind”. Play and pause both toggle macOS media playback. Seeking sends an arrow key in a browser and depends on player focus. |
 | Enter text | Focus a regular editable field first. “Type local voice control” inserts words. “Search for Roman roads” types the query, then asks before pressing Return. Sites can send suggestions while you type. |
 | Work with selections | “Select all”, “Copy”. In Finder, “Select the three most recent PDFs” selects up to three PDFs from Downloads by modification date. “Show me their information” sends Get Info. |
@@ -70,7 +72,7 @@ In **Settings → Shortcuts**, enter a phrase such as “Reading mode” and a s
 
 Join up to four supported actions with “and” or “and then”. The app checks the plan before executing it. If a step needs confirmation or numbered selection, the sequence stops there. Issue the remaining commands separately. Allow pages and apps to load between commands.
 
-If the transcript repeatedly shows the same wrong words, enable **Show live transcript** under **Voice**. In practice, say the troublesome phrase and choose **Correct…** after it finishes. Enter a supported command and save. This maps an entire phrase to a command. Choose distinctive phrases that are unlikely to occur in ordinary conversation.
+If the transcript repeatedly shows the same wrong words, enable **Show live transcript** under **Voice**. In practice, say the troublesome phrase and choose **Correct…** after it finishes. This pauses listening and fills **When I say** with the recognized phrase. Enter a supported command under **Do this** and choose **Save**. This creates a shortcut for the whole phrase without training the speech model. Choose distinctive phrases that are unlikely to occur in ordinary conversation. To undo a correction, choose **Shortcuts → Remove** for that phrase.
 
 ## Basic French commands
 
