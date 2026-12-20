@@ -8,8 +8,19 @@ case "${1:-}" in
 esac
 mkdir -p .bench
 out="$PWD/.bench/${1:2}.log"
-: > "$out"
-: > "$out.err"
-open -n -W --stdout "$out" --stderr "$out.err" "$HOME/Applications/WhisperMouse.app" --args "$1"
+
+# LaunchServices can reject redirected output on external drives with error -10810.
+temp=$(mktemp -d -t WhisperMouse)
+trap 'rm -rf "$temp"' EXIT
+: > "$temp/out"
+: > "$temp/err"
+status=0
+open -n -W --stdout "$temp/out" --stderr "$temp/err" \
+    "$HOME/Applications/WhisperMouse.app" --args "$1" || status=$?
+mv "$temp/out" "$out"
+mv "$temp/err" "$out.err"
 cat "$out"
-if ! [[ -s "$out" ]] || grep -q 'Diagnostic stopped' "$out"; then exit 1; fi
+if [[ $status -ne 0 || ! -s "$out" ]] || grep -q 'Diagnostic stopped' "$out"; then
+    cat "$out.err" >&2
+    exit 1
+fi
