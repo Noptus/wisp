@@ -248,6 +248,38 @@ final class Motor {
   }
 }
 
+/// A passive tap recognizer. Use event time for the hold interval, and receipt time
+/// to reject events queued while the app was busy. Never consume a modifier event.
+struct RightShiftGesture {
+  private var began: TimeInterval?
+  private var latest: TimeInterval = 0
+  private let limit = 0.45
+
+  mutating func cancel(through time: TimeInterval) {
+    began = nil
+    latest = max(latest, time)
+  }
+
+  mutating func flagsChanged(
+    code: UInt16, flags: NSEvent.ModifierFlags, chord: Bool,
+    at time: TimeInterval, received: TimeInterval
+  ) -> Bool {
+    guard time > latest else { return false }
+    let start = began
+    cancel(through: time)
+    guard code == kVK_RightShift, !chord, received - time <= limit,
+      flags.rawValue & UInt(NX_DEVICELSHIFTKEYMASK) == 0
+    else { return false }
+    let modifiers = flags.intersection(.deviceIndependentFlagsMask)
+    if modifiers == .shift {
+      if start == nil { began = time }
+      return false
+    }
+    guard modifiers.isEmpty, let start else { return false }
+    return time - start <= limit
+  }
+}
+
 final class Hotkeys {
   private var handler: EventHandlerRef?
   private var registrations = [UInt32: (ref: EventHotKeyRef, code: CGKeyCode)]()
@@ -256,6 +288,11 @@ final class Hotkeys {
   private var held = Set<UInt32>()
   var press: ((UInt32, Bool) -> Void)?
   var takeover: (() -> Void)?
+  private var shift = RightShiftGesture()
+  var rightShiftTap: (() -> Void)?
+  var rightShiftEnabled = true {
+    didSet { if oldValue != rightShiftEnabled { shift.cancel(through: now()) } }
+  }
   static let choices = ["⌃⌥Space", "⌃⌥V", "⌃⌥M", "⌃⌥Z"]
 
   func registered(_ id: UInt32) -> Bool { registrations[id] != nil }
@@ -268,6 +305,7 @@ final class Hotkeys {
         EventParamType(typeEventHotKeyID), nil, MemoryLayout.size(ofValue: id), nil, &id) == noErr,
       id.signature == OSType(stamp), registered(id.id)
     else { return OSStatus(eventNotHandledErr) }
+    shift.cancel(through: GetEventTime(event))
     let down = GetEventKind(event) == UInt32(kEventHotKeyPressed)
     if down {
       // Prevent key repeat from toggling a conversation or restarting a cancelled hold.
@@ -283,6 +321,7 @@ final class Hotkeys {
   }
 
   func install(_ index: Int) -> Bool {
+    shift.cancel(through: now())
     for registration in registrations.values { UnregisterEventHotKey(registration.ref) }
     registrations.removeAll()
     held.removeAll()
@@ -323,6 +362,29 @@ final class Hotkeys {
     // A real movement or keystroke immediately after the press always wins.
     if global && event.timestamp > 0 && event.timestamp < lastStart { return }
     guard event.cgEvent?.getIntegerValueField(.eventSourceUserData) != stamp else { return }
+    if event.type == .flagsChanged {
+      guard rightShiftEnabled else { return }
+      // Check for a key or button held before Shift went down, without retaining typed keys.
+      let right = event.keyCode == kVK_RightShift
+      let chord = right && (NSEvent.pressedMouseButtons != 0 ||
+        (0...127).contains { code in
+          code != kVK_RightShift && CGEventSource.keyState(.hidSystemState, key: CGKeyCode(code))
+        })
+      if shift.flagsChanged(
+        code: event.keyCode, flags: event.modifierFlags, chord: chord,
+        at: event.timestamp, received: now())
+      {
+        lastStart = event.timestamp
+        rightShiftTap?()
+      }
+      return
+    }
+    shift.cancel(through: event.timestamp)
+    // Releases invalidate a gesture, but must not immediately cancel a registered shortcut.
+    switch event.type {
+    case .keyUp, .leftMouseUp, .rightMouseUp, .otherMouseUp: return
+    default: break
+    }
     if event.type == .keyDown,
       event.modifierFlags.intersection([.command, .control, .option, .shift]) == [
         .control, .option,
@@ -335,11 +397,13 @@ final class Hotkeys {
   }
 
   func watch() {
+    shift.cancel(through: now())
     if let monitor { NSEvent.removeMonitor(monitor) }
     if let local { NSEvent.removeMonitor(local) }
     let mask: NSEvent.EventTypeMask = [
       .keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown, .mouseMoved, .leftMouseDragged,
-      .rightMouseDragged, .scrollWheel,
+      .rightMouseDragged, .otherMouseDragged, .scrollWheel, .flagsChanged, .keyUp, .leftMouseUp,
+      .rightMouseUp, .otherMouseUp,
     ]
     monitor = NSEvent.addGlobalMonitorForEvents(matching: mask) { [weak self] event in
       self?.inspect(event, global: true)
@@ -348,5 +412,27 @@ final class Hotkeys {
       self?.inspect(event, global: false)
       return event
     }
+  }
+
+  static func checkRightShiftGesture() -> Bool {
+    var gesture = RightShiftGesture()
+    func event(
+      _ time: Double, _ modifiers: NSEvent.ModifierFlags = [], left: Bool = false,
+      chord: Bool = false, delay: Double = 0
+    ) -> Bool {
+      gesture.flagsChanged(
+        code: UInt16(left ? kVK_Shift : kVK_RightShift), flags: modifiers, chord: chord,
+        at: time, received: time + delay)
+    }
+    guard !event(1, .shift), event(1.1), !event(1.1), !event(1, .shift), !event(1.2),
+      !event(2, .shift), !event(2.5), !event(3, .shift, left: true), !event(3.1, left: true),
+      !event(4, [.shift, .command]), !event(4.1), !event(5, .shift, chord: true), !event(5.1),
+      !event(6, .shift), !event(6.1, .shift), !event(6.2), !event(7, .shift)
+    else { return false }
+    gesture.cancel(through: 7.1)  // Any typing, repeat, mouse input or registered shortcut.
+    guard !event(7.2), !event(8, .shift), !event(8.1, delay: 1), !event(9, .shift),
+      !event(9.1, .shift, left: true), !event(9.2), !event(10, .shift), event(10.3)
+    else { return false }
+    return true
   }
 }
