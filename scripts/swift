@@ -1,0 +1,15 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")/.."
+# Some Command Line Tools upgrades leave a 2024 private interface beside a newer public one.
+pm="$(dirname "$(xcrun --find swiftc)")/../lib/swift/pm"
+module="$pm/ManifestAPI/PackageDescription.swiftmodule/arm64-apple-macos"
+if [[ -f "$module.private.swiftinterface" ]] && ! grep -q 'swiftLanguageModes' "$module.private.swiftinterface" && grep -q 'swiftLanguageModes' "$module.swiftinterface"; then
+    export SWIFTPM_CUSTOM_LIBS_DIR="$PWD/.build/pm"
+    mkdir -p "$SWIFTPM_CUSTOM_LIBS_DIR"
+    if [[ ! -e "$SWIFTPM_CUSTOM_LIBS_DIR/ManifestAPI" ]]; then
+        cp -R "$pm/ManifestAPI" "$SWIFTPM_CUSTOM_LIBS_DIR/"
+        rm -f "$SWIFTPM_CUSTOM_LIBS_DIR"/ManifestAPI/*swiftmodule/*.private.swiftinterface
+    fi
+fi
+exec /usr/bin/swift "$@"
