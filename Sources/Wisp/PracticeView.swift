@@ -47,6 +47,7 @@ struct PracticeView: View {
           Text("\(run.matched) matched").foregroundStyle(.green)
           Text("·  \(run.rows.filter{!$0.matched && !$0.skipped}.count) missed")
           Text("·  \(run.rows.filter(\.skipped).count) skipped")
+          Text("·  \(run.falseStartSummary)")
         }.monospacedDigit()
       }
       if test.review {
@@ -56,6 +57,10 @@ struct PracticeView: View {
       }
       HStack {
         Button("Undo last", action: test.undo).disabled(run.rows.isEmpty || test.pendingPermission)
+        let lastID = run.rows.last?.id
+        Button("That was noise") { test.rejectNoise(lastID: lastID) }
+          .disabled(!run.canRejectNoise || test.pendingPermission)
+          .help("Remove the last answer from the report, count a false start and retry that prompt.")
         if !run.complete {
           Button("Mark missed", action: test.skip).disabled(!test.active || test.review)
         }

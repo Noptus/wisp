@@ -320,6 +320,14 @@ import SwiftUI
     review = false
     advance()
   }
+  func rejectNoise(lastID: Int?) {
+    // Recognition may have advanced while the user was pressing the button.
+    guard !pendingPermission, run.canRejectNoise, run.rows.last?.id == lastID else { return }
+    run.rejectNoise()
+    review = false
+    advance()
+    if !saveError.isEmpty { status = "Retry saving to remove the transcript from the report" }
+  }
   private func advance() {
     generation += 1
     recording = false

@@ -31,6 +31,7 @@ struct PracticeRun {
   ]
 
   private(set) var rows: [PracticeTrial] = []
+  private(set) var falseStarts = 0
 
   init() {}
 
@@ -65,10 +66,14 @@ struct PracticeRun {
   var complete: Bool { rows.count == Self.prompts.count }
   var next: String? { complete ? nil : Self.prompts[rows.count] }
   var matched: Int { rows.filter(\.matched).count }
+  var canRejectNoise: Bool { rows.last?.skipped == false }
+  var falseStartSummary: String { "\(falseStarts) false start\(falseStarts == 1 ? "" : "s")" }
 
   /// Skips count toward progress. Timing covers all measured attempts, including misses.
   var summary: String {
-    var parts = ["\(matched)/\(rows.count) matched", "\(rows.filter(\.skipped).count) skipped"]
+    var parts = [
+      "\(matched)/\(rows.count) matched", "\(rows.filter(\.skipped).count) skipped", falseStartSummary,
+    ]
     let times = rows.compactMap(\.elapsedMS).sorted()
     if let worst = times.last {
       func quantile(_ p: Double) -> Double {
@@ -106,6 +111,13 @@ struct PracticeRun {
   mutating func undo() {
     _ = rows.popLast()
   }
+
+  /// Keep only a count. Neither transcript, score nor latency survives rejection.
+  mutating func rejectNoise() {
+    guard canRejectNoise else { return }
+    undo()
+    falseStarts += 1
+  }
 }
 
 extension Tests {
@@ -114,16 +126,29 @@ extension Tests {
     try verify(prompts.count == 50, "practice length")
     var run = PracticeRun()
     run.undo()
+    run.rejectNoise()
+    try verify(run.falseStarts == 0 && !run.canRejectNoise, "empty practice noise rejection")
     try verify(run.rows.isEmpty && !run.complete && run.next == "Stop", "practice start")
+    run.record(heard: "Stop", plan: [.stop], elapsedMS: 999, source: "TDT")
+    run.rejectNoise()
+    run.record(heard: "noise", plan: [], elapsedMS: 888, source: "GPU", original: "raw")
+    run.rejectNoise()
+    try verify(
+      run.rows.isEmpty && run.matched == 0 && run.next == "Stop" && run.falseStarts == 2
+        && run.summary == "0/0 matched · 0 skipped · 2 false starts",
+      "rejected matches and misses restore prompt and remove timings")
     run.record(heard: "Freeze", plan: [.stop], elapsedMS: 210, source: "GPU", original: "Free")
     try verify(
       run.matched == 1 && run.rows.first?.original == "Free", "practice action equivalence")
     run.record(heard: "Double click", plan: [.click(.double)], elapsedMS: 435, source: "TDT")
     try verify(run.next == "Two" && run.matched == 1, "practice miss advances once")
     run.skip()
+    run.rejectNoise()
+    try verify(!run.canRejectNoise && run.falseStarts == 2, "manual skip is not noise")
     try verify(run.rows.last?.skipped == true && run.next == "Six", "practice skip")
     try verify(run.summary.contains("p50 210 · p95 435 · max 435 ms"), "practice timing")
     run.undo()
+    try verify(run.falseStarts == 2, "ordinary undo leaves false starts unchanged")
     run.record(heard: "2", plan: Parser.parse("2"), elapsedMS: nil, source: "TDT")
     try verify(run.rows.last?.id == 3 && run.matched == 2, "practice retry")
     run.record(heard: "My password", plan: [], elapsedMS: -1, source: "TDT", original: "private")
@@ -134,6 +159,7 @@ extension Tests {
       },
       "practice discards both versions of sensitive input")
     run = PracticeRun()
+    try verify(run.falseStarts == 0, "new run clears false starts")
     for (index, prompt) in prompts.enumerated() {
       let plan = Parser.parse(prompt)
       try verify(
@@ -155,5 +181,10 @@ extension Tests {
     run.undo()
     try verify(
       !run.complete && run.next == prompts.last && run.matched == 49, "undo after completion")
+    run.record(heard: "Click", plan: [.click(.single)], elapsedMS: 100, source: "TDT")
+    run.rejectNoise()
+    try verify(
+      !run.complete && run.next == prompts.last && run.matched == 49 && run.falseStarts == 1,
+      "reject noise after completion")
   }
 }

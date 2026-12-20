@@ -70,7 +70,7 @@ enum PracticeReport {
       "",
       "**\(run.complete ? "Complete" : "In progress")** · \(rows.count) of \(PracticeRun.prompts.count) prompts recorded",
       "",
-      "\(run.matched) matched · \(missed) missed · \(skipped) manually skipped",
+      "\(run.matched) matched · \(missed) missed · \(skipped) manually skipped · \(run.falseStartSummary)",
       "",
       latency,
       "",
@@ -94,6 +94,8 @@ enum PracticeReport {
     lines.append(contentsOf: [
       "",
       "Scoring compares planned actions, so “2” and “two” can both match. Saved corrections can affect results. Practice does not test desktop execution. Speech that never registered only counts if skipped manually.",
+      "",
+      "False starts count answers marked as noise. They are excluded from scores and timing. Their transcripts are omitted.",
       "",
       "Timing uses available speech-end estimates and nearest-rank percentiles. It excludes action dispatch and visible response. A dash means no value was available.",
       "",
@@ -151,6 +153,20 @@ extension Tests {
     let first = PracticeRun.prompts[0]
     run.record(heard: first, plan: Parser.parse(first), elapsedMS: 100, source: "TDT")
     let path = try PracticeReport.save(run, input: "test", directory: directory)
+    run.record(
+      heard: "noise after repair", plan: [], elapsedMS: 987, source: "GPU", original: "noise before")
+    try PracticeReport.update(run, input: "test", at: path)
+    let before = try String(contentsOf: path, encoding: .utf8)
+    try verify(
+      before.contains("noise after repair") && before.contains("noise before"),
+      "practice recorded noise before rejection")
+    run.rejectNoise()
+    try PracticeReport.update(run, input: "test", at: path)
+    let after = try String(contentsOf: path, encoding: .utf8)
+    try verify(
+      !after.contains("noise after repair") && !after.contains("noise before")
+        && !after.contains("987.0 ms") && after.contains("1 matched · 0 missed · 0 manually skipped · 1 false start"),
+      "practice rewrites the report without rejected transcripts or timing")
     run.record(
       heard: "Café |\n![link](file:///a)", plan: [], elapsedMS: 350, source: "<script>",
       original: "café before")
