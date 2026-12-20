@@ -21,8 +21,8 @@ enum Models {
             return SHA256.hash(data: data).map { String(format:"%02x", $0) }.joined() == hash
         }
     }
-    static func check(download: Bool = false, report: (Double) -> Void = {_ in}) async throws {
-        let url = Bundle.main.url(forResource: "Model", withExtension:"json") ?? URL(fileURLWithPath:"Resources/Model.json")
+    static func check(_ name:String = "Model", download: Bool = false, report: (Double) -> Void = {_ in}) async throws {
+        let url = Bundle.main.url(forResource: name, withExtension:"json") ?? URL(fileURLWithPath:"Resources/\(name).json")
         let files = try JSONDecoder().decode([File].self, from: Data(contentsOf:url))
         let session = URLSession(configuration: .ephemeral)
         defer { session.finishTasksAndInvalidate() }
@@ -36,6 +36,13 @@ enum Models {
             try Data(contentsOf:tmp,options:.mappedIfSafe).write(to:file.item,options:.atomic)
         }
         report(1)
+    }
+    static func tdt() async throws -> AsrManager {
+        let models = try AsrModels.loadLocal(from:home.appendingPathComponent("tdt"))
+        let manager = AsrManager(models:models)
+        var state = try TdtDecoderState()
+        _ = try await manager.transcribe([Float](repeating:0,count:16000),decoderState:&state)
+        return manager
     }
     static func warm() async throws -> StreamingEouAsrManager {
         let config = MLModelConfiguration()
@@ -111,7 +118,9 @@ final class StreamDecoder {
     let continuous: Bool
     var voice = 0, quiet = 0, length = 0
     var floor: Float = 0.0007
-    var pending = [Float]()
+    var pending = [Float](repeating:0,count:3200)
+    var utterance = [Float]()
+    var finalizer:AsrManager?
     var text = ""
     var level: Float = 0
     init(_ model: StreamingEouAsrManager, continuous: Bool, ms: Int) {
@@ -147,6 +156,7 @@ final class StreamDecoder {
         let buffer = AVAudioPCMBuffer(pcmFormat:format,frameCapacity:n)!
         buffer.frameLength = n
         buffer.floatChannelData![0].update(from:pending,count:Int(n))
+        if finalizer != nil {utterance += pending}
         pending.removeAll(keepingCapacity:true)
         try await model.appendAudio(buffer)
         try await model.processBufferedAudio()
@@ -157,13 +167,19 @@ final class StreamDecoder {
         if voice >= 640 {
             try await drain()
             // Flush right context when the user releases the shortcut mid-syllable.
+            if let finalizer {
+                var state = try TdtDecoderState()
+                text = try await finalizer.transcribe(utterance + [Float](repeating:0,count:3200),decoderState:&state).text
+            } else {
             await model.injectSilence(0.48)
             try await model.processBufferedAudio()
             text = try await model.finish()
+            }
         } else { text = "" }
         let result = text.trimmingCharacters(in:.whitespacesAndNewlines)
         await model.reset()
-        pending.removeAll()
+        pending = [Float](repeating:0,count:3200)
+        utterance.removeAll()
         voice = 0; quiet = 0; length = 0; text = ""
         return result
     }

@@ -13,6 +13,11 @@ func replay(_ paths:[String]) async throws {
     let model = try await Models.warm()
     print("Verify ms", (verified-start)*1000, "load & warm ms", (now()-verified)*1000)
     var times = [Double](), flush = [Double](), endpoints = [Double](), decoding = [Double]()
+    let compare = ProcessInfo.processInfo.environment["TDT"] == "1"
+    if compare {try await Models.check("TDT")}
+    let t = now()
+    let tdt = compare ? try await Models.tdt() : nil
+    if compare {print("TDT load and warm ms",(now()-t)*1000)}
     for path in paths {
         let file = try AVAudioFile(forReading:URL(fileURLWithPath:path))
         guard file.processingFormat.sampleRate == 16000, file.length < 320000 else { throw Fault("Expected a short 16kHz clip") }
@@ -22,6 +27,7 @@ func replay(_ paths:[String]) async throws {
         let end = samples.lastIndex(where:{abs($0)>0.004}) ?? samples.count
         samples += Array(repeating:0,count:16000)
         let decoder = StreamDecoder(model,continuous:true,ms:320)
+        decoder.finalizer = tdt
         var result = [String](), total = 0.0, last = ""
         for i in stride(from:0,through:samples.count-320,by:320) {
             let frame = Array(samples[i..<i+320])
