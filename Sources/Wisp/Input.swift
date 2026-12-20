@@ -253,11 +253,21 @@ final class Motor {
 struct RightShiftGesture {
   private var began: TimeInterval?
   private var latest: TimeInterval = 0
+  private var jitter = CGPoint.zero
   private let limit = 0.45
 
   mutating func cancel(through time: TimeInterval) {
     began = nil
+    jitter = .zero
     latest = max(latest, time)
+  }
+
+  /// Ignore a few pixels of incidental motion only while an isolated tap is pending.
+  mutating func tolerates(_ delta: CGPoint, at time: TimeInterval) -> Bool {
+    guard let began, time >= began, time - began <= limit else { return false }
+    jitter.x += delta.x
+    jitter.y += delta.y
+    return hypot(jitter.x, jitter.y) <= 5
   }
 
   mutating func flagsChanged(
@@ -270,12 +280,16 @@ struct RightShiftGesture {
     guard code == kVK_RightShift, !chord, received - time <= limit,
       flags.rawValue & UInt(NX_DEVICELSHIFTKEYMASK) == 0
     else { return false }
-    let modifiers = flags.intersection(.deviceIndependentFlagsMask)
+    let modifiers = flags.intersection(.deviceIndependentFlagsMask).subtracting(.capsLock)
     if modifiers == .shift {
-      if start == nil { began = time }
+      // Ignore a second down without a release. Once the old tap has expired,
+      // a missed release cannot invalidate the next genuine tap.
+      if start.map({ time - $0 > limit }) ?? true { began = time }
       return false
     }
-    guard modifiers.isEmpty, let start else { return false }
+    guard modifiers.isEmpty, flags.rawValue & UInt(NX_DEVICERSHIFTKEYMASK) == 0,
+      let start
+    else { return false }
     return time - start <= limit
   }
 }
@@ -284,12 +298,25 @@ final class Hotkeys {
   private var handler: EventHandlerRef?
   private var registrations = [UInt32: (ref: EventHotKeyRef, code: CGKeyCode)]()
   private var monitor: Any?, local: Any?
+  private var tap: CFMachPort?
+  private var canObserveKeys = false
+  private var observers = [NSObjectProtocol]()
+  private var asleep = false, inactive = false
+  private var resetTime: TimeInterval = 0
   private var lastStart: TimeInterval = 0
   private var held = Set<UInt32>()
   var press: ((UInt32, Bool) -> Void)?
   var takeover: (() -> Void)?
   private var shift = RightShiftGesture()
   var rightShiftTap: (() -> Void)?
+  var f6Enabled = false
+  var rightShiftStatus: String {
+    if !rightShiftEnabled { return "Right Shift is off" }
+    if let tap, CGEvent.tapIsEnabled(tap: tap) { return "Right Shift · passive system listener" }
+    return canObserveKeys
+      ? "Right Shift · AppKit fallback"
+      : "Right Shift may only work inside WhisperMouse. Try ⌃⌥C."
+  }
   var rightShiftEnabled = true {
     didSet { if oldValue != rightShiftEnabled { shift.cancel(through: now()) } }
   }
@@ -308,6 +335,7 @@ final class Hotkeys {
     shift.cancel(through: GetEventTime(event))
     let down = GetEventKind(event) == UInt32(kEventHotKeyPressed)
     if down {
+      if id.id != 0 && (asleep || inactive || GetEventTime(event) <= resetTime) { return noErr }
       // Prevent key repeat from toggling a conversation or restarting a cancelled hold.
       if id.id != 0 {
         guard held.insert(id.id).inserted else { return noErr }
@@ -342,76 +370,202 @@ final class Hotkeys {
       KeyboardLayout.code("z"),
     ]
     let talk = keys[keys.indices.contains(index) ? index : 0]
-    let shortcuts: [CGKeyCode?] = [CGKeyCode(kVK_Escape), talk, KeyboardLayout.code("c")]
+    var shortcuts: [CGKeyCode?] = [CGKeyCode(kVK_Escape), talk, KeyboardLayout.code("c")]
+    if f6Enabled { shortcuts.append(CGKeyCode(kVK_F6)) }
     for (i, key) in shortcuts.enumerated() {
       guard let code = key else { continue }
       var ref: EventHotKeyRef?
       let id = EventHotKeyID(signature: OSType(stamp), id: UInt32(i))
       if RegisterEventHotKey(
-        UInt32(code), UInt32(controlKey | optionKey), id, GetApplicationEventTarget(), 0, &ref)
+        UInt32(code), i == 3 ? 0 : UInt32(controlKey | optionKey), id, GetApplicationEventTarget(),
+        0, &ref)
         == noErr, let ref
       {
         registrations[id.id] = (ref, code)
       }
     }
-    return registrations.count == shortcuts.count
+    return registered(0) && registered(1) && registered(2)
   }
 
-  private func inspect(_ event: NSEvent, global: Bool) {
-    // Both timestamps use seconds since startup. Ignore only queued pre-press events.
-    // A real movement or keystroke immediately after the press always wins.
-    if global && event.timestamp > 0 && event.timestamp < lastStart { return }
-    guard event.cgEvent?.getIntegerValueField(.eventSourceUserData) != stamp else { return }
-    if event.type == .flagsChanged {
+  // Carbon supplies the current keyboard bitmap in one main-thread call.
+  // Read only whether another key is held. Never save a bitmap or characters.
+  private static func anotherKeyDown() -> Bool {
+    var keys: KeyMap = (.init(), .init(), .init(), .init())
+    let word = type(of: keys.0)
+    withUnsafeMutablePointer(to: &keys) { map in
+      map.withMemoryRebound(to: word, capacity: 4) { GetKeys($0) }
+    }
+    return withUnsafeMutableBytes(of: &keys, anotherKey)
+  }
+
+  private static func anotherKey(_ bytes: UnsafeMutableRawBufferPointer) -> Bool {
+    // KeyMap is a byte array with bit n % 8 at n / 8, including on Apple Silicon.
+    // Shift handedness is checked via the event itself, not the aggregate bitmap.
+    for key in [kVK_RightShift, kVK_Shift, kVK_CapsLock] {
+      bytes[key / 8] &= ~(UInt8(1) << (key % 8))
+    }
+    return bytes.contains { $0 != 0 }
+  }
+
+  private static func matchesShortcut(_ id: UInt32, flags: NSEvent.ModifierFlags) -> Bool {
+    let mods = flags.intersection([.command, .control, .option, .shift])
+    return mods == (id == 3 ? [] : [.control, .option])
+  }
+
+  private func inspect(
+    _ type: CGEventType, at time: TimeInterval, code: CGKeyCode, flags: NSEvent.ModifierFlags,
+    delta: CGPoint
+  ) {
+    guard !asleep, !inactive else { return }
+    // Carbon may already have delivered a shortcut ahead of earlier queued input.
+    if time > 0 && time < lastStart { return }
+    if type == .flagsChanged {
       guard rightShiftEnabled else { return }
-      // Check for a key or button held before Shift went down, without retaining typed keys.
-      let right = event.keyCode == kVK_RightShift
-      let chord = right && (NSEvent.pressedMouseButtons != 0 ||
-        (0...127).contains { code in
-          code != kVK_RightShift && CGEventSource.keyState(.hidSystemState, key: CGKeyCode(code))
-        })
-      if shift.flagsChanged(
-        code: event.keyCode, flags: event.modifierFlags, chord: chord,
-        at: event.timestamp, received: now())
-      {
-        lastStart = event.timestamp
+      let chord =
+        code == kVK_RightShift
+        && (NSEvent.pressedMouseButtons != 0
+          || (canObserveKeys && flags.contains(.shift) && Self.anotherKeyDown()))
+      if shift.flagsChanged(code: code, flags: flags, chord: chord, at: time, received: now()) {
+        lastStart = time
         rightShiftTap?()
       }
       return
     }
-    shift.cancel(through: event.timestamp)
+    if type == .mouseMoved && shift.tolerates(delta, at: time) { return }
+    shift.cancel(through: time)
     // Releases invalidate a gesture, but must not immediately cancel a registered shortcut.
-    switch event.type {
+    switch type {
     case .keyUp, .leftMouseUp, .rightMouseUp, .otherMouseUp: return
+    case .keyDown:
+      if registrations.contains(where: { id, binding in
+        binding.code == code && Self.matchesShortcut(id, flags: flags)
+      }) {
+        return
+      }
     default: break
-    }
-    if event.type == .keyDown,
-      event.modifierFlags.intersection([.command, .control, .option, .shift]) == [
-        .control, .option,
-      ],
-      registrations.values.contains(where: { $0.code == event.keyCode })
-    {
-      return
     }
     takeover?()
   }
 
-  func watch() {
-    shift.cancel(through: now())
+  private func reset() {
+    resetTime = now()
+    lastStart = resetTime
+    shift.cancel(through: resetTime)
+  }
+
+  private func observeSession() {
+    guard observers.isEmpty else { return }
+    let center = NSWorkspace.shared.notificationCenter
+    for name in [
+      NSWorkspace.willSleepNotification, NSWorkspace.didWakeNotification,
+      NSWorkspace.sessionDidResignActiveNotification,
+      NSWorkspace.sessionDidBecomeActiveNotification,
+    ] {
+      observers.append(
+        center.addObserver(forName: name, object: nil, queue: .main) {
+          [weak self] note in
+          guard let self else { return }
+          self.reset()
+          switch note.name {
+          case NSWorkspace.willSleepNotification: self.asleep = true
+          case NSWorkspace.didWakeNotification: self.asleep = false
+          case NSWorkspace.sessionDidResignActiveNotification: self.inactive = true
+          default: self.inactive = false
+          }
+        })
+    }
+  }
+
+  private func receive(_ type: CGEventType, _ event: CGEvent) {
+    if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+      reset()
+      if type == .tapDisabledByTimeout, let tap {
+        CGEvent.tapEnable(tap: tap, enable: true)
+        if CGEvent.tapIsEnabled(tap: tap) { return }
+      }
+      stopMonitors()
+      fallback()
+      return
+    }
+    guard event.getIntegerValueField(.eventSourceUserData) != stamp else { return }
+    let keyboard = type == .flagsChanged || type == .keyDown
+    let code =
+      keyboard
+      ? CGKeyCode(truncatingIfNeeded: event.getIntegerValueField(.keyboardEventKeycode)) : 0
+    let delta =
+      type == .mouseMoved
+      ? CGPoint(
+        x: CGFloat(event.getIntegerValueField(.mouseEventDeltaX)),
+        y: CGFloat(event.getIntegerValueField(.mouseEventDeltaY))) : .zero
+    inspect(
+      type, at: Double(event.timestamp) * 1e-9, code: code,
+      flags: NSEvent.ModifierFlags(rawValue: UInt(event.flags.rawValue)), delta: delta)
+  }
+
+  private static let events: CGEventMask = [
+    CGEventType.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown, .mouseMoved,
+    .leftMouseDragged, .rightMouseDragged, .otherMouseDragged, .scrollWheel, .flagsChanged,
+    .keyUp, .leftMouseUp, .rightMouseUp, .otherMouseUp,
+  ].reduce(0) { $0 | (1 << $1.rawValue) }
+
+  private func stopMonitors() {
+    if let tap { CFMachPortInvalidate(tap) }
     if let monitor { NSEvent.removeMonitor(monitor) }
     if let local { NSEvent.removeMonitor(local) }
-    let mask: NSEvent.EventTypeMask = [
-      .keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown, .mouseMoved, .leftMouseDragged,
-      .rightMouseDragged, .otherMouseDragged, .scrollWheel, .flagsChanged, .keyUp, .leftMouseUp,
-      .rightMouseUp, .otherMouseUp,
-    ]
-    monitor = NSEvent.addGlobalMonitorForEvents(matching: mask) { [weak self] event in
-      self?.inspect(event, global: true)
+    tap = nil
+    monitor = nil
+    local = nil
+  }
+
+  func watch() {
+    reset()
+    observeSession()
+    stopMonitors()
+    canObserveKeys = AXIsProcessTrusted() || CGPreflightListenEventAccess()
+    guard canObserveKeys,
+      let port = CGEvent.tapCreate(
+        tap: .cgSessionEventTap, place: .headInsertEventTap, options: .listenOnly,
+        eventsOfInterest: Self.events,
+        callback: { _, type, event, context in
+          if let context {
+            Unmanaged<Hotkeys>.fromOpaque(context).takeUnretainedValue().receive(type, event)
+          }
+          return Unmanaged.passUnretained(event)
+        }, userInfo: Unmanaged.passUnretained(self).toOpaque()),
+      let source = CFMachPortCreateRunLoopSource(nil, port, 0)
+    else {
+      fallback()
+      return
     }
-    local = NSEvent.addLocalMonitorForEvents(matching: mask) { [weak self] event in
-      self?.inspect(event, global: false)
+    tap = port
+    CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+  }
+
+  // AppKit and Quartz share the event numbers for this mask. Keep exactly
+  // one observation path active, including when Settings refreshes permissions.
+  private func fallback() {
+    let mask = NSEvent.EventTypeMask(rawValue: Self.events)
+    let consume: (NSEvent) -> Void = { [weak self] event in
+      guard let self, self.tap == nil,
+        event.cgEvent?.getIntegerValueField(.eventSourceUserData) != stamp,
+        let type = CGEventType(rawValue: UInt32(event.type.rawValue))
+      else { return }
+      let code = type == .keyDown || type == .flagsChanged ? event.keyCode : 0
+      let delta = type == .mouseMoved ? CGPoint(x: event.deltaX, y: event.deltaY) : .zero
+      self.inspect(type, at: event.timestamp, code: code, flags: event.modifierFlags, delta: delta)
+    }
+    monitor = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: consume)
+    local = NSEvent.addLocalMonitorForEvents(matching: mask) { event in
+      consume(event)
       return event
     }
+  }
+
+  deinit {
+    stopMonitors()
+    for observer in observers { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
+    for registration in registrations.values { UnregisterEventHotKey(registration.ref) }
+    if let handler { RemoveEventHandler(handler) }
   }
 
   static func checkRightShiftGesture() -> Bool {
@@ -433,6 +587,31 @@ final class Hotkeys {
     guard !event(7.2), !event(8, .shift), !event(8.1, delay: 1), !event(9, .shift),
       !event(9.1, .shift, left: true), !event(9.2), !event(10, .shift), event(10.3)
     else { return false }
-    return true
+    let right = NSEvent.ModifierFlags(rawValue: UInt(NX_DEVICERSHIFTKEYMASK))
+    let left = NSEvent.ModifierFlags(rawValue: UInt(NX_DEVICELSHIFTKEYMASK))
+    guard !event(11, [.shift, .capsLock, right]), event(11.12, .capsLock),
+      !event(12, [.shift, left, right]), !event(12.1),
+      !event(13, [.shift, right]), !event(13.1, right), !event(13.2),
+      !event(14, .shift), !event(15, .shift), event(15.1),
+      !event(16, .shift), gesture.tolerates(CGPoint(x: 2, y: 1), at: 16.03), event(16.1),
+      !gesture.tolerates(CGPoint(x: 1, y: 0), at: 16.11), !event(17, .shift),
+      gesture.tolerates(CGPoint(x: 3, y: 0), at: 17.01),
+      !gesture.tolerates(CGPoint(x: 3, y: 0), at: 17.02)
+    else { return false }
+    gesture.cancel(through: 17.02)
+    guard !event(17.1), !event(18, .shift) else { return false }
+    gesture.cancel(through: 18.1)  // Sleep, lock, tap interruption or listener refresh.
+    guard !event(18.05, .shift), !event(18.2), !event(19, .shift), event(19.2)
+    else { return false }
+    // A held typing key must block a tap, regardless of Caps Lock.
+    var bitmap = [UInt8](repeating: 0, count: 16)
+    bitmap[7] = 0x13  // Shift + Right Shift + Caps Lock.
+    guard !bitmap.withUnsafeMutableBytes(anotherKey) else { return false }
+    bitmap[7] = 0x12
+    bitmap[0] = 1
+    guard bitmap.withUnsafeMutableBytes(anotherKey) else { return false }
+    return matchesShortcut(3, flags: [.function, .capsLock])
+      && !matchesShortcut(3, flags: [.control, .option])
+      && matchesShortcut(2, flags: [.control, .option]) && !matchesShortcut(2, flags: [])
   }
 }
