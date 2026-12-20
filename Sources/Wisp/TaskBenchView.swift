@@ -16,11 +16,9 @@ struct TaskBenchView: View {
           Text("WhisperMouse  ·  Local models").foregroundStyle(.secondary)
         }
         Spacer()
-        Button("Browser test", action: run.browserTest).controlSize(.large)
-          .disabled(
-            (run.active && run.comparing)
-              || (run.model == "apple" ? !run.appleReady : !run.mlxReady)
-          )
+        Button(run.browserRun == nil ? "Browser test" : "Show browser") {
+          run.browserTest()
+        }.controlSize(.large).disabled(!run.canTestBrowser)
           .help(
             "Run selected tasks in a private WebKit window using local test pages. Replaces a single run."
           )
@@ -70,10 +68,20 @@ struct TaskBenchView: View {
       HStack(spacing: 12) {
         Image(systemName: "lock.fill").foregroundStyle(.secondary).accessibilityHidden(true)
         Text(
-          "Only test phrases are used. Plans must match exactly. Planner tests only check text. Browser test uses isolated local pages. No microphone or desktop access."
+          "Browser test uses local pages. Public checks ask first. No microphone or desktop access."
         )
         .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         Spacer()
+        Button("Public sites…") { run.confirmWeb = true }
+          .fixedSize().disabled(!run.canTestBrowser || run.browserRun != nil)
+          .alert("Run six checks on public sites?", isPresented: $run.confirmWeb) {
+            Button("Cancel", role: .cancel) {}
+            Button("Run checks") { run.browserTest(isPublic: true) }
+          } message: {
+            Text(
+              "This stops the current planner test. Wisp uses a private window to open the Wikipedia and GitHub homepages and send these four searches.\n\nYouTube — the roman empire\nGoogle — how to photograph the northern lights\nWikipedia — the antikythera mechanism\nGitHub — offline trail maps\n\nSites receive normal web requests. Wisp leaves sign-in and consent prompts untouched."
+            )
+          }
         if let file = run.report {
           Button("Show report") { NSWorkspace.shared.activateFileViewerSelecting([file]) }
             .fixedSize()

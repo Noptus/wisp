@@ -97,7 +97,8 @@ import SwiftUI
         let cases = try TaskExample.list(suite).filter {
           !isPublic || Self.publicChecks[$0.id] != nil
         }
-        guard !cases.isEmpty, ["apple", "mlx"].contains(model),
+        guard !cases.isEmpty, !isPublic || cases.count == Self.publicChecks.count,
+          ["apple", "mlx"].contains(model),
           ["guided", "direct", "careful"].contains(prompt),
           model == "apple" ? LocalPlanner.appleReady : LocalPlanner.mlxReady
         else { throw Fault("Model or test set unavailable") }
@@ -213,7 +214,8 @@ import SwiftUI
       browser.stop()
       let detail = (error as? Fault)?.message ?? "Browser check failed"
       return record(
-        detail.contains("consent") || detail.contains("Consent") ? "blocked" : "failed", detail)
+        detail.hasPrefix("Consent") || detail.hasPrefix("Redirect outside") ? "blocked" : "failed",
+        detail)
     }
   }
 }

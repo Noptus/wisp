@@ -50,14 +50,20 @@ struct TaskBenchResult: Identifiable {
   var mlxReady: Bool { LocalPlanner.mlxReady }
   var total: Int { suite == 2 ? 100 : 50 }
   var comparing: Bool { runs.count > 1 }
+  @Published var confirmWeb = false
   @Published var browserRun: BrowserSession?
-  func browserTest() {
+  var canTestBrowser: Bool {
+    !(active && comparing) && (model == "apple" ? appleReady : mlxReady)
+  }
+  func browserTest(isPublic: Bool = false) {
     if let browserRun {
       browserRun.open()
       return
     }
+    guard canTestBrowser else { return }
     stop()
-    let test = BrowserSession(model: model, prompt: prompt, suite: suite)
+    let test = BrowserSession(
+      model: model, prompt: prompt, suite: isPublic ? 2 : suite, isPublic: isPublic)
     browserRun = test
     test.closed = { [weak self] in self?.browserRun = nil }
     test.open()

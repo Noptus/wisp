@@ -77,7 +77,11 @@ import WebKit
       isPublic
       ? (url.scheme == "https" && allowedHosts.contains(url.host?.lowercased() ?? ""))
       : url.scheme == "wisp-test"
-    if !valid { failure = "Navigation outside test scope, possibly a consent page" }
+    if !valid {
+      failure =
+        ["consent.google.com", "consent.youtube.com"].contains(url.host ?? "")
+        ? "Consent redirect blocked, no interaction" : "Redirect outside allowed sites"
+    }
     decisionHandler(valid ? .allow : .cancel)
   }
   func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -310,6 +314,7 @@ extension TaskBrowser {
     }
     let target = isPublic ? url : try BrowserFixture.local(url)
     try await navigate { view.load(URLRequest(url: target, timeoutInterval: 12)) }
+    try Task.checkCancellation()
     guard let loaded = view.url, let page = isPublic ? loaded : BrowserFixture.web(loaded) else {
       throw Fault("No document URL")
     }
@@ -389,6 +394,7 @@ extension TaskBrowser {
   }
 
   private func badges(_ mode: OverlayMode) async throws -> String {
+    try Task.checkCancellation()
     guard let requested = lastDestination, let url = view.url,
       let page = isPublic ? url : BrowserFixture.web(url),
       BrowserLaunch.matches(page, requested: requested)

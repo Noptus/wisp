@@ -41,10 +41,20 @@ private struct BrowserWorkspace: View {
             chrome
             Divider()
           }
-          BrowserViewport(container: browser.container)
-            .frame(minWidth: 680, maxWidth: .infinity, minHeight: 500, maxHeight: .infinity)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
+          ZStack {
+            BrowserViewport(container: browser.container)
+            if run.isPublic && !run.active {
+              ContentUnavailableView(
+                run.report == nil ? "Public browser closed" : "Public checks complete",
+                systemImage: "safari",
+                description: Text(
+                  "Pages closed. Expand a result to see the plan and browser checks.")
+              )
+            }
+          }
+          .frame(minWidth: 680, maxWidth: .infinity, minHeight: 500, maxHeight: .infinity)
+          .allowsHitTesting(false)
+          .accessibilityHidden(true)
         }
         if !expanded {
           Divider()
