@@ -16,6 +16,12 @@ struct TaskBenchView: View {
           Text("WhisperMouse  ·  Local models").foregroundStyle(.secondary)
         }
         Spacer()
+        Button("Compare all", action: run.compareAll).controlSize(.large)
+          .disabled(!run.canCompare)
+          .help(
+            run.active
+              ? "Stop the current test and compare all available models and prompts."
+              : "Run the selected phrases with each available model and all three prompts.")
         if run.active {
           Button("Stop", action: run.stop).keyboardShortcut(.cancelAction).controlSize(.large)
         } else {
@@ -27,14 +33,32 @@ struct TaskBenchView: View {
       configuration.disabled(run.active)
       progress
       Divider()
-      HStack {
-        Text("Results").font(.headline)
-        Text(verbatim: run.summary).monospacedDigit().foregroundStyle(.secondary)
-          .lineLimit(2).help(run.summary)
-        Spacer()
-        Toggle("Failures only", isOn: $run.failuresOnly).toggleStyle(.checkbox).fixedSize()
+      if run.comparing && run.selectedID == nil {
+        HStack {
+          Text("Leaderboard").font(.headline)
+          Spacer()
+          Text("Select a column to sort. Times in milliseconds.").foregroundStyle(.secondary)
+        }
+        leaderboard
+      } else {
+        HStack {
+          if run.comparing, let reviewed = run.reviewed {
+            Button {
+              run.review(nil)
+            } label: {
+              Label("All runs", systemImage: "chevron.left")
+            }
+            Text(reviewed.title).font(.headline)
+          } else {
+            Text("Results").font(.headline)
+          }
+          Text(verbatim: run.summary).monospacedDigit().foregroundStyle(.secondary)
+            .lineLimit(2).help(run.summary)
+          Spacer()
+          Toggle("Failures only", isOn: $run.failuresOnly).toggleStyle(.checkbox).fixedSize()
+        }
+        results
       }
-      results
       HStack(spacing: 12) {
         Image(systemName: "lock.fill").foregroundStyle(.secondary).accessibilityHidden(true)
         Text(
@@ -56,7 +80,7 @@ struct TaskBenchView: View {
         Text("Model").fontWeight(.medium)
         Picker("Model", selection: $run.model) {
           Text(run.appleReady ? "Apple" : "Apple (unavailable)").tag("apple")
-          Text(run.mlxReady ? "MLX" : "MLX (unavailable)").tag("mlx")
+          Text(run.mlxReady ? "Qwen3 1.7B · MLX" : "MLX (unavailable)").tag("mlx")
         }.labelsHidden().pickerStyle(.menu)
       }.frame(width: 205)
       VStack(alignment: .leading, spacing: 5) {
@@ -64,6 +88,7 @@ struct TaskBenchView: View {
         Picker("Prompt", selection: $run.prompt) {
           Text("Direct").tag("direct")
           Text("Careful").tag("careful")
+          Text("Guided").tag("guided")
         }.labelsHidden().pickerStyle(.segmented)
       }.frame(width: 215)
       VStack(alignment: .leading, spacing: 5) {
@@ -82,9 +107,9 @@ struct TaskBenchView: View {
       HStack {
         Text(verbatim: run.status).fontWeight(.medium).lineLimit(1).help(run.status)
         Spacer()
-        Text("\(run.rows.count) of \(run.total) tested").monospacedDigit().fixedSize()
+        Text("\(run.tested) of \(run.planned) tested").monospacedDigit().fixedSize()
       }
-      ProgressView(value: Double(min(run.rows.count, run.total)), total: Double(max(1, run.total)))
+      ProgressView(value: Double(run.tested), total: Double(run.planned))
         .tint(.teal).accessibilityLabel("Phrases tested")
       if !run.error.isEmpty {
         Text(verbatim: run.error).foregroundStyle(.red).lineLimit(2).textSelection(.enabled)
@@ -93,6 +118,33 @@ struct TaskBenchView: View {
         Text(verbatim: run.current).foregroundStyle(.secondary).lineLimit(1).help(run.current)
       }
     }
+  }
+
+  private var leaderboard: some View {
+    Table(run.leaderboard, sortOrder: $run.sortOrder) {
+      TableColumn("Model", value: \.modelName)
+      TableColumn("Prompt", value: \.prompt) { item in Text(item.prompt.capitalized) }
+      TableColumn("Exact", value: \.rank) { item in
+        Text(item.rows.isEmpty ? "—" : "\(item.passed)/\(item.rows.count)").monospacedDigit()
+      }
+      TableColumn("p50", value: \.p50) { item in time(item.p50) }
+      TableColumn("p95", value: \.p95) { item in time(item.p95) }
+      TableColumn("Max", value: \.maximum) { item in time(item.maximum) }
+      TableColumn("Status", value: \.state) { item in
+        Text(item.state).foregroundStyle(item.error.isEmpty ? Color.secondary : .red)
+          .help(item.error.isEmpty ? item.state : item.error)
+      }
+      TableColumn("Details") { item in
+        Button("Review") { run.review(item.id) }
+          .disabled(item.rows.isEmpty && item.error.isEmpty)
+          .accessibilityLabel("Review \(item.title)")
+      }
+    }
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+  }
+
+  private func time(_ value: Double) -> some View {
+    Text(value.isFinite ? String(format: "%.1f", value) : "—").monospacedDigit()
   }
 
   private var results: some View {
