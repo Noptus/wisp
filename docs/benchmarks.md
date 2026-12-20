@@ -27,6 +27,21 @@ python3 scripts/task-report.py --common Benchmarks/results/*.jsonl
 
 Separately, a direct text injection through the Apple planner opened the requested YouTube search in Comet. Inspection of the actual page confirmed “the roman empire” in the search field and matching video results. Qwen3 brought Calculator to the front. Those two smoke tests bypassed speech. They did not exercise the whole task set in live applications.
 
+### One-click comparison on tasks 1–50
+
+The installed test window ran **Compare all** through all six combinations, 300 trials in total. The six private reports agreed with the on-screen leaderboard, including the two Apple Guided misses. Each combination used the same first 50 requests. The MLX worker stayed warm between prompts, so startup costs appear in the first MLX row.
+
+| Model | Prompt | Exact | p50 | p95 | Worst |
+|---|---|---:|---:|---:|---:|
+| Apple | Direct | 30/50 | 638.5 ms | 859.3 ms | 894.7 ms |
+| Apple | Careful | 34/50 | 733.9 ms | 950.0 ms | 991.9 ms |
+| Apple | Guided | 48/50 | 491.0 ms | 713.9 ms | 760.0 ms |
+| Qwen3 | Direct | 9/50 | 433.4 ms | 638.4 ms | 1561.5 ms |
+| Qwen3 | Careful | 32/50 | 776.4 ms | 909.6 ms | 938.2 ms |
+| Qwen3 | Guided | 38/50 | 312.3 ms | 368.5 ms | 507.6 ms |
+
+During the comparison, 153 roughly one-second samples of the window process and its immediate children reached a combined 1,374.5 MiB of resident memory during MLX inference. Sampling began after the first run started. It excludes the separate Apple model service and does not isolate GPU memory. The test stopped the Python worker at completion.
+
 ## Choosing the primary decoder
 
 | Primary recognition | Exact plans | Wrong nonempty | Background activations |
