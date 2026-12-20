@@ -20,25 +20,34 @@ scripts/install.sh
 
 The installer builds a release app, verifies speech files, installs to `~/Applications/WhisperMouse.app` and launches it. To update, quit WhisperMouse from its menu and rerun the installer. To launch again, double-click the app or run `open "$HOME/Applications/WhisperMouse.app"`. Look for the circular waveform in the menu bar.
 
-For more recognition help, install [uv](https://docs.astral.sh/uv/getting-started/installation/) and run `scripts/speech.sh`. This adds Qwen3-ASR 1.7B to a separate local Python environment and verifies 2.46 GB of 8-bit MLX weights. On the next launch, **Models → Recheck unclear speech on the GPU** controls this extra pass. The primary models can start listening while Qwen warms. Use **Start → Practice → Short command drill** to test 15 prompts on your microphone. **Correct…** fills in a missed phrase for you to review and save. Under **Shortcuts**, save spellings for names in dictated text and searches.
+For more recognition help, install [uv](https://docs.astral.sh/uv/getting-started/installation/) and run `scripts/speech.sh`. This adds Qwen3-ASR 1.7B to a separate local Python environment and verifies 2.46 GB of 8-bit MLX weights. On the next launch, **Models → Recheck unclear speech on the GPU** controls this extra pass. The primary models can start listening while Qwen warms.
 
 ## First minute
 
 1. Open **Settings → Start**. Choose **Set up** for Microphone and approve the macOS prompt. Wait for **On-device voice control** to appear.
 2. Enable **Practice without controlling other apps**. Hold **Control–Option–Space**, wait for the practice indicator, say “Show grid” and release. Repeat for “Six” and “Stop.” Practice checks recognition without driving another app.
 3. Turn practice off. Enable **WhisperMouse** under **System Settings → Privacy & Security → Accessibility**. Use **Check again** in the app, or reopen it if macOS asks. Leave Screen Recording off unless you want visual search.
-4. Open [the local practice page](Benchmarks/playground/index.html) in Safari. From the project folder you can run `open -a Safari Benchmarks/playground/index.html`. Press **Control–Option–C** once. Try “Select the search bar,” “Search for the history of the Roman Empire,” then “Confirm action” if the field and request are correct. Try “Show links” and say a badge number. The page footer reports the last control activated.
+4. Open [the local practice page](Benchmarks/playground/index.html) in Safari. From the project folder you can run `open -a Safari Benchmarks/playground/index.html`. Tap **Right Shift** once and wait for **Listening**. Try “Select the search bar,” “Search for the history of the Roman Empire,” then “Confirm action” if the field and request are correct. Try “Show links” and say a badge number. The page footer reports the last control activated.
 5. Say “Pause listening” to end the session. Use **Control–Option–Escape** to stop automation and listening immediately. Physical input can also interrupt a session.
 
 | Control | Behavior |
 |---|---|
 | Hold Control–Option–Space | Speak one command, release to finalize. Change the shortcut under **Voice**. |
-| Control–Option–C | Start or end a conversation. Speak one command at a time. |
+| Tap Right Shift | Start or pause conversation. Tap it alone for less than 450 ms. Enabled by default under **Settings → Voice**. |
+| Control–Option–C | Also starts or pauses conversation, even with Right Shift disabled. |
 | “Stop” | Stop movement, release a drag and cancel pending work. Conversation stays active. |
 | “Confirm action” | Approve the current request after checking the highlighted target. Say “Cancel” if unsure. |
 | Control–Option–Escape | Emergency stop. Cancels pending actions and listening. |
 
-For wrong words, missed numbers or a slow microphone, see [speech troubleshooting](docs/troubleshooting.md#a-word-is-wrong-or-missing). Practice has a **Correct…** button that lets you save a recurring mishearing as a shortcut.
+## Check your microphone
+
+For a quick check without saving a report, enable **Settings → Start → Practice without controlling other apps** and choose **Short command drill**. These 15 prompts help isolate [wrong words and missed short commands](docs/troubleshooting.md#a-word-is-wrong-or-missing). Use **Correct…** to save a recurring mishearing as a shortcut. Under **Shortcuts**, save spellings for names in dictated text and searches.
+
+For a record of what worked, choose **50-command test…** from the waveform menu. It uses Parakeet Realtime and TDT v3 with the optional Qwen recheck. The test scores speech without clicking, typing or opening apps.
+
+1. Select the microphone and choose **Start & save results**. Wait for **Speak now** before each phrase.
+2. Say the prompt once. If nothing registers, choose **Mark missed** to skip it. Use **Undo last** to retry a false start. Tap **Right Shift** to pause or resume after starting.
+3. Choose **Review results** or **Show report**. Each answer updates one private Markdown file under `~/Library/Application Support/WhisperMouse/Practice/`. It contains recognized words and timings. No microphone audio is saved. [Learn how to read the report](docs/troubleshooting.md#the-50-command-test).
 
 ## Optional visual search
 

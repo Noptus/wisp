@@ -7,7 +7,7 @@
 | Data | Handling |
 |---|---|
 | Microphone audio | Speech capture runs during a held shortcut or a listening session, with a short tail on release. The decoder keeps a rolling buffer and the current utterance in memory. It does not write microphone recordings. |
-| Speech | Local Core ML models produce partial and final text. The app can show these on screen. It does not maintain a transcript log. Turn off **Voice → Show live transcript** when sharing a screen. Approval prompts and target labels may still appear. |
+| Speech | Local Core ML models produce partial and final text. The app can show these on screen. Ordinary sessions and the short command drill do not save a transcript log. Turn off **Voice → Show live transcript** when sharing a screen. Approval prompts, target labels and the separate 50-command test can still show text. |
 | GPU speech | When installed and enabled, the local Qwen worker can receive a short unclear utterance in memory and a flag for number vocabulary. It runs offline. No app content or saved shortcuts are added to its prompt. |
 | Controls and history | Recent control labels, positions, movement and navigation candidates can stay in memory across commands and app switches. “Stop” and releasing push-to-talk preserve this context. “Pause listening” or the emergency shortcut clears it. |
 | Screenshots | Optional visual search processes a foreground window in memory. Local OCR and the optional vision worker can see content throughout that image. No screenshot archive is created. |
@@ -18,6 +18,12 @@ The optional speech and vision workers communicate through local pipes. A worker
 
 WhisperMouse has no remote control server, cloud inference fallback, analytics or background training. It has no speaker verification. Anyone speaking within range, including someone in a video, may trigger actions while listening. For a shared room, use headphones and push-to-talk. Pause before leaving the Mac. An active conversation can attempt to resume after sleep.
 
+## Optional practice reports
+
+Opening **50-command test…** stops desktop automation. The test starts only after **Start & save results**. It uses the microphone to score commands without executing them. Each answer, manual skip or undo updates a private text file in `~/Library/Application Support/WhisperMouse/Practice/`. The report includes the time, a shortened microphone name, prompts, recognized words, the original transcript when a GPU correction is used, results and timing estimates. No microphone audio is saved or used for training.
+
+The app limits each report to owner read and write access. It tries to redact sensitive phrases, but unexpected words and nearby voices can appear. Keep the room quiet, pause before talking to someone and check the file before sharing. **Show report** reveals it in Finder. Reports remain after the test closes. To remove one, close the test and move the corresponding `.md` file to the Trash.
+
 ## What goes online
 
 The initial build retrieves Swift dependencies and the installer downloads pinned speech artifacts from Hugging Face. The optional speech and vision installers download Python packages and model files. **Models → Download & verify** may fetch missing or damaged Parakeet files. Benchmark comparison and setup scripts can download additional models and build dependencies. These downloads expose the normal request metadata to their hosts.
@@ -27,7 +33,7 @@ Commands can interact with online apps. Opening a site sends a browser request. 
 ## Permissions
 
 - [Microphone](https://support.apple.com/en-us/guide/mac-help/mchla1b1e1fe/mac) enables voice input, including practice.
-- [Accessibility](https://support.apple.com/en-ie/guide/mac-help/mh43185/27/mac/27) permits desktop control and inspection of interface elements. WhisperMouse observes physical input to stop automation. It does not save key or pointer activity.
+- [Accessibility](https://support.apple.com/en-ie/guide/mac-help/mh43185/27/mac/27) permits desktop control and inspection of interface elements. WhisperMouse observes physical input to stop automation and detect an isolated Right Shift tap. It does not save key or pointer activity. The tap gesture is on by default and can be disabled under **Settings → Voice** without changing the emergency shortcut.
 - [Screen & System Audio Recording](https://support.apple.com/en-us/guide/mac-help/mchld6aa7d23/mac) enables optional window screenshots. The visual search path does not record system audio.
 - Selecting recent PDFs reads file metadata in Downloads. macOS may ask for access to that folder when you use this command.
 
@@ -45,4 +51,4 @@ WhisperMouse asks for separate confirmation for visual clicks, risky labels, rig
 
 The optional replay tools read clips you specify and can print both filenames and transcripts. The synthetic benchmark writes generated WAV files and replay logs under `.bench/`. The explicit `scripts/live-test.sh --mic-test` diagnostic captures microphone timing with no recognition or saved audio. The `--lab` option opens an isolated test window and can exercise screen capture with existing permissions. Both diagnostics collect output in a temporary directory, then move the logs to `.bench/`. Review logs before sharing and keep private recordings, screenshots and transcripts out of Git.
 
-To uninstall, turn off **Control → Launch at login** if enabled, quit from the menu bar, revoke permissions and move `~/Applications/WhisperMouse.app` to the Trash. To reclaim the model space, remove only WhisperMouse’s Application Support folder. Remove saved phrases in Settings before uninstalling if you do not want them retained in preferences. Build products and update backups in `dist/`, and any benchmark data in `.bench/`, remain in your project folder.
+To uninstall, turn off **Control → Launch at login** if enabled, quit from the menu bar, revoke permissions and move `~/Applications/WhisperMouse.app` to the Trash. Save any practice reports you want to keep before removing WhisperMouse’s Application Support folder to reclaim model space. Remove saved phrases in Settings before uninstalling if you do not want them retained in preferences. Build products and update backups in `dist/`, and any benchmark data in `.bench/`, remain in your project folder.

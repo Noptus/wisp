@@ -1,6 +1,10 @@
 # Speaking to WhisperMouse
 
-Hold **Control–Option–Space** for each command or use **Control–Option–C** for a continuous session. Wait for **Listening** or **Practice** before speaking. Release push-to-talk after the last sound. Release finalizes the command and can leave movement running. In conversation mode, leave a short pause between commands. Use **Control–Option–Escape** for an emergency stop, even during recognition.
+Wait for **Listening** or **Practice** before speaking. **Control–Option–Escape** is the emergency stop, even during recognition.
+
+- **One command** · Hold **Control–Option–Space** until the last sound. Releasing it finalizes the command and can leave movement running.
+- **Conversation** · Tap **Right Shift** alone for less than 450 ms. Leave a short pause between commands. Tap again to end listening. **Control–Option–C** works too. To disable the default tap gesture, turn off **Settings → Voice → Tap Right Shift to start or pause listening**.
+- **Practice** · Choose **50-command test…** from the menu bar and select **Start & save results** for a [local scorecard](troubleshooting.md#the-50-command-test). During the test, commands are scored without controlling the Mac. Right Shift pauses or resumes the test. Close the test window to return to Settings.
 
 ## Stop, pause or approve
 
@@ -72,7 +76,7 @@ In **Settings → Shortcuts**, enter a phrase such as “Reading mode” and a s
 
 Join up to four supported actions with “and” or “and then”. The app checks the plan before executing it. If a step needs confirmation or numbered selection, the sequence stops there. Issue the remaining commands separately. Allow pages and apps to load between commands.
 
-If the transcript repeatedly shows the same wrong words, enable **Show live transcript** under **Voice**. In practice, say the troublesome phrase and choose **Correct…** after it finishes. This pauses listening and fills **When I say** with the recognized phrase. Enter a supported command under **Do this** and choose **Save**. This creates a shortcut for the whole phrase without training the speech model. Choose distinctive phrases that are unlikely to occur in ordinary conversation. To undo a correction, choose **Shortcuts → Remove** for that phrase.
+If the transcript repeatedly shows the same wrong words, enable **Show live transcript** under **Voice**. In **Settings → Start → Practice without controlling other apps**, say the troublesome phrase and choose **Correct…** after it finishes. This pauses listening and fills **When I say** with the recognized phrase. Enter a supported command under **Do this** and choose **Save**. This creates a shortcut for the whole phrase without training the speech model. Choose distinctive phrases that are unlikely to occur in ordinary conversation. To undo a correction, choose **Shortcuts → Remove** for that phrase.
 
 ## Basic French commands
 
