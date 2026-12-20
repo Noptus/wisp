@@ -183,6 +183,9 @@ final class StreamDecoder {
       }
     }
     if candidate == "scroll down" { return max(pause, 360 * 16) }
+    if Goal.isCandidate(candidate) || (candidate.hasPrefix("open ") && candidate.contains(" on the ")) {
+      return max(pause, 540 * 16)
+    }
     // Protect unfinished phrases such as “click ... twelve” and “pause ... listening”.
     if [
       "show", "go", "open", "move", "select", "scroll", "double", "right", "search", "search for",

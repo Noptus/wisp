@@ -158,7 +158,7 @@ enum Goal: Equatable {
     case .workspace(let left, let right):
       return "\(name(left)) on the left and \(name(right)) on the right"
     case .downloads(let count, let info):
-      let files = count == 1 ? "the latest PDF" : "up to \(count) recent PDFs"
+      let files = count == 1 ? "the latest PDF" : "the \(count) most recent PDFs"
       return (info ? "Show info for " : "Select ") + files + " in Downloads"
     case .browse(let site, let mode):
       return "Open \(name(site)) and show \(mode.rawValue)"

@@ -210,8 +210,10 @@ enum AX {
     }
     return false
   }
-  static func tile(_ pid: pid_t, side: String, displays: [CGRect]) throws {
-    guard let w = window(pid), let r = rect(w),
+  static func tile(_ pid: pid_t, side: String, displays: [CGRect], expected: AXUIElement? = nil)
+    throws
+  {
+    guard let w = window(pid), expected == nil || w == expected, let r = rect(w),
       let display = displays.first(where: { $0.contains(r.center) }) ?? displays.first
     else { throw Fault("Window unavailable") }
     var box = display

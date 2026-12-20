@@ -5,6 +5,7 @@ enum Pending {
   case submit(AXUIElement)
   case close(AXUIElement)
   case teach(String, String)
+  case search(Goal, AXUIElement)
 }
 struct Approval {
   let pid: pid_t
@@ -256,6 +257,18 @@ struct Approval {
     let pid = front
     switch step {
     case .stop, .pause: return
+    case .goal(let goal):
+      motor.stop()
+      resetSelection()
+      if case .search = goal {
+        guard let window = await background({ AX.window(pid) }), front == pid, !Task.isCancelled
+        else {
+          throw Fault("Window changed")
+        }
+        request(.search(goal, window), pid, goal.title)
+      } else {
+        try await pursue(goal)
+      }
     case .confirm:
       guard let approval = pending, approval.valid(pid) else { throw Fault("Nothing to confirm") }
       pending = nil
@@ -271,6 +284,11 @@ struct Approval {
           throw Fault("Window changed")
         }
         guard Motor.key(.close, pid: pid) else { throw Fault("Shortcut unavailable") }
+      case .search(let goal, let window):
+        guard await background({ AX.window(pid) }) == window, front == pid, !Task.isCancelled,
+          approval.valid(pid)
+        else { throw Fault("Search expired or window changed") }
+        try await pursue(goal)
       case .teach(let name, let value):
         saveAlias(name, value)
         notify("Learned", name)
@@ -404,7 +422,7 @@ struct Approval {
         Motor.stroke(0, [], pid, text: String(chars[i..<min(i + 12, chars.count)]))
       }
       if submit { request(.submit(field), pid, "Submit search") }
-    case .pdf(let count): try await selectPDFs(count)
+    case .pdf(let count): _ = try await selectPDFs(count)
     case .show(let mode): try await show(mode)
     case .number(let n, let g):
       if let r = grid.last {
@@ -659,7 +677,8 @@ struct Approval {
     for _ in 0..<20 where !result.isActive { try await Task.sleep(nanoseconds: 50_000_000) }
     guard result.isActive else { throw Fault("App did not come forward") }
   }
-  func selectPDFs(_ count: Int) async throws {
+  func selectPDFs(_ count: Int) async throws -> [URL] {
+    let owner = front
     guard NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.finder" else {
       throw Fault("Open Finder first")
     }
@@ -678,7 +697,12 @@ struct Approval {
     }
     try Task.checkCancellation()
     guard !files.isEmpty else { throw Fault("No PDFs in Downloads") }
-    NSWorkspace.shared.activateFileViewerSelecting(Array(files.prefix(count)))
+    guard front == owner, files.count >= count else {
+      throw Fault("Finder changed or too few PDFs")
+    }
+    let selection = Array(files.prefix(count))
+    NSWorkspace.shared.activateFileViewerSelecting(selection)
+    return selection
   }
 }
 extension Action {
@@ -690,7 +714,7 @@ extension Action {
   }
   var needsScene: Bool {
     switch self {
-    case .target, .relative, .number, .confirm, .click, .key, .show, .type,
+    case .goal, .target, .relative, .number, .confirm, .click, .key, .show, .type,
       .learn, .motion, .scroll, .comments, .resume, .repeatLast, .window, .precision, .speed:
       return true
     default: return false

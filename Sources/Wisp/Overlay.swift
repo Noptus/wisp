@@ -88,10 +88,13 @@ struct Pill: View {
       }
       Text(state).font(.system(size: 14, weight: .semibold))
       if !detail.isEmpty {
-        Text(detail).lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
+        Text(detail).lineLimit(state.contains("confirm action") ? 4 : 1).truncationMode(.middle)
+          .foregroundStyle(.secondary)
       }
-    }.padding(.horizontal, 18).frame(height: 44).background(.regularMaterial, in: Capsule())
-      .overlay(Capsule().stroke(.primary.opacity(0.12))).padding(5)
+    }.padding(.horizontal, 18).frame(height: state.contains("confirm action") ? 94 : 44).background(
+      .regularMaterial, in: Capsule()
+    )
+    .overlay(Capsule().stroke(.primary.opacity(0.12))).padding(5)
   }
 }
 
@@ -135,10 +138,14 @@ struct Pill: View {
         ?? NSScreen.main
     else { return }
     let frame = screen.visibleFrame
+    let confirmation = state.contains("confirm action")
+    let width: CGFloat = confirmation ? min(frame.width, 660) : 510
+    let height: CGFloat = confirmation ? 106 : 56
     let box = CGRect(
-      x: frame.midX - 255,
-      y: pointer.y > frame.flipped.maxY - 120 ? frame.maxY - 76 : frame.minY + 22, width: 510,
-      height: 56)
+      x: frame.midX - width / 2,
+      y: pointer.y > frame.flipped.maxY - 145 ? frame.maxY - height - 20 : frame.minY + 22,
+      width: width,
+      height: height)
     let content = Pill(state: state, detail: detail, level: level, live: live)
     let panel = hud ?? Glass(box)
     if let host = panel.contentView as? NSHostingView<Pill> {

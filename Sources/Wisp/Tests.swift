@@ -76,6 +76,11 @@ enum Tests {
       Parser.parse("Open 5. In a new tab.") == [.number(5, .newTab)]
         && Parser.parse("Pause. Listening.") == [.pause]
         && Parser.parse("Click. Confirm action.") != [.confirm], "bounded continuation punctuation")
+    try Goal.check()
+    try VideoResults.check()
+    try GoalRoute.check()
+    try await Readiness.check()
+    print("Goal routing, URL validation, readiness and cancellation passed")
     try checkPracticeRun()
     try checkPracticeReport()
     print("50-command practice and report tests passed")

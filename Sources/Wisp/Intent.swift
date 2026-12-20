@@ -26,6 +26,7 @@ enum Action: Equatable {
   case learn(String, String)
   case pdf(Int)
   case comments
+  case goal(Goal)
 }
 
 struct Parser {
@@ -185,6 +186,8 @@ struct Parser {
     return plan(s)
   }
   static func plan(_ s: String) -> [Action] {
+    if let goal = Goal.parse(s) { return [.goal(goal)] }
+    if Goal.isCandidate(s) { return [] }
     // Words after a dictation prefix are always data, including “and then click”.
     if ["type ", "enter text ", "search for "].contains(where: s.hasPrefix) {
       return one(s).map { [$0] } ?? []

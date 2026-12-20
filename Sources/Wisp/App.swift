@@ -112,7 +112,7 @@ import SwiftUI
       guard let self else { return }
       if let test = self.test {
         if down && id == 0 { test.pause() }
-        if down && id == 2 { test.toggle() }
+        if down && (id == 2 || id == 3) { test.toggle() }
         return
       }
       switch id {
@@ -125,7 +125,7 @@ import SwiftUI
           self.pressed = false
           if !self.continuous { self.release() }
         }
-      case 2: if down { self.toggleSession() }
+      case 2, 3: if down { self.toggleSession() }
       default: break
       }
     }
@@ -248,7 +248,10 @@ import SwiftUI
       }
     }
   }
-  func register() { hotkeysReady = keys.install(prefs.integer(forKey: "hotkey")) }
+  func register() {
+    keys.f6Enabled = prefs.bool(forKey: "f6")
+    hotkeysReady = keys.install(prefs.integer(forKey: "hotkey"))
+  }
   func diagnose() {
     permission = AXIsProcessTrusted()
     microphone = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
@@ -430,7 +433,7 @@ import SwiftUI
       test.toggle()
       return
     }
-    if live { halt() } else { begin(true) }
+    if live || engine.running || engine.motor.active { halt() } else { begin(true) }
   }
   func begin(_ conversation: Bool) {
     guard test == nil else { return }
@@ -610,11 +613,11 @@ import SwiftUI
         engine.partial(partial)
       }
     }
-    if state == "Starting microphone" || (now() > messageUntil && engine.pending == nil) {
+    if state == "Starting microphone" || (now() > messageUntil && engine.pending == nil && !engine.running) {
       state = practice ? "Practice" : "Listening"
       detail = ""
     }
-    if now() > messageUntil && !partial.isEmpty && prefs.bool(forKey: "transcript")
+    if now() > messageUntil && !partial.isEmpty && !engine.running && prefs.bool(forKey: "transcript")
       && engine.pending == nil
     {
       detail = partial

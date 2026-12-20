@@ -3,6 +3,7 @@ import SwiftUI
 
 struct Settings: View {
   @ObservedObject var app: App
+  @AppStorage("f6") var f6 = false
   @AppStorage("rightShift") var rightShift = true
   @AppStorage("hotkey") var shortcut = 0
   @AppStorage("device") var input = ""
@@ -169,6 +170,15 @@ struct Settings: View {
     Section("Listening") {
       Toggle("Tap Right Shift to start or pause listening", isOn: $rightShift)
         .onChange(of: rightShift) { _, value in app.keys.rightShiftEnabled = value }
+      if rightShift { Text(app.keys.rightShiftStatus).font(.caption).foregroundStyle(.secondary) }
+      Toggle("Also use F6 as a listening toggle", isOn: $f6)
+        .onChange(of: f6) { _, value in
+          app.keys.f6Enabled = value
+          app.register()
+        }
+      if f6 && !app.keys.registered(3) {
+        Text("F6 is in use. Try Right Shift or ⌃⌥C.").foregroundStyle(.orange)
+      }
       Picker("Hold to talk", selection: $shortcut) {
         ForEach(Hotkeys.choices.indices, id: \.self) { Text(Hotkeys.choices[$0]).tag($0) }
       }.onChange(of: shortcut) { _, _ in app.register() }
