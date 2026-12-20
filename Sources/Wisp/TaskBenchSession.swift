@@ -208,7 +208,24 @@ struct TaskBenchResult: Identifiable {
 /// Standalone test launch. No speech engine, global keys, permission requests or desktop automation.
 @MainActor final class TaskBenchDelegate: NSObject, NSApplicationDelegate {
   let session = TaskBenchSession()
-  func applicationDidFinishLaunching(_ notification: Notification) { session.open(automatic: true) }
+  func applicationDidFinishLaunching(_ notification: Notification) {
+    let bar = NSMenu()
+    let app = NSMenu()
+    app.addItem(
+      withTitle: "Quit Wisp Tasks", action: #selector(NSApplication.terminate(_:)),
+      keyEquivalent: "q")
+    let appItem = NSMenuItem()
+    bar.addItem(appItem)
+    appItem.submenu = app
+    let file = NSMenu(title: "File")
+    file.addItem(
+      withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+    let fileItem = NSMenuItem()
+    bar.addItem(fileItem)
+    fileItem.submenu = file
+    NSApp.mainMenu = bar
+    session.open(automatic: true)
+  }
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
   func applicationWillTerminate(_ notification: Notification) { session.stop() }
 }

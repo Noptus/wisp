@@ -122,23 +122,23 @@ struct TaskBenchView: View {
 
   private var leaderboard: some View {
     Table(run.leaderboard, sortOrder: $run.sortOrder) {
-      TableColumn("Model", value: \.modelName)
-      TableColumn("Prompt", value: \.prompt) { item in Text(item.prompt.capitalized) }
+      TableColumn("Model", value: \.modelName).width(min: 86, ideal: 96, max: 116)
+      TableColumn("Prompt", value: \.prompt) { item in Text(item.prompt.capitalized) }.width(74)
       TableColumn("Exact", value: \.rank) { item in
         Text(item.rows.isEmpty ? "—" : "\(item.passed)/\(item.rows.count)").monospacedDigit()
-      }
-      TableColumn("p50", value: \.p50) { item in time(item.p50) }
-      TableColumn("p95", value: \.p95) { item in time(item.p95) }
-      TableColumn("Max", value: \.maximum) { item in time(item.maximum) }
+      }.width(70)
+      TableColumn("p50", value: \.p50) { item in time(item.p50) }.width(72)
+      TableColumn("p95", value: \.p95) { item in time(item.p95) }.width(72)
+      TableColumn("Max", value: \.maximum) { item in time(item.maximum) }.width(75)
       TableColumn("Status", value: \.state) { item in
         Text(item.state).foregroundStyle(item.error.isEmpty ? Color.secondary : .red)
           .help(item.error.isEmpty ? item.state : item.error)
-      }
+      }.width(85)
       TableColumn("Details") { item in
         Button("Review") { run.review(item.id) }
           .disabled(item.rows.isEmpty && item.error.isEmpty)
           .accessibilityLabel("Review \(item.title)")
-      }
+      }.width(75)
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
   }

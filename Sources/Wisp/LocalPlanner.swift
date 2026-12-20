@@ -60,12 +60,31 @@ final class LocalPlanner: @unchecked Sendable {
     let instruction = try palette?.instructions ?? Self.instructions(prompt)
     if model == "mlx" {
       guard Self.mlxReady else { throw Fault("Run scripts/planner.sh to install Qwen3") }
-      let arg = try JSONEncoder().encode(["instructions": instruction, "input": input])
+      // MLX lacks the system model's string enum. Use short opaque choices to
+      // keep free-form generated text out of every executable argument.
+      let menu = palette?.choices ?? []
+      let codes = menu.indices.map { String(UnicodeScalar(65 + $0)!) }
+      let lines = zip(codes, menu).map { $0 + " = " + $1 }.joined(separator: "\n")
+      let compact = """
+        Select actions for the user's request from the menu below. Return ONLY JSON containing the chosen uppercase letters in requested order. Include all requested steps (up to 4). Each letter may appear once. Never invent letters.
+        Example format for two actions: {"steps":["A","B"]}. For one: {"steps":["A"]}.
+        If unsafe, destructive, quoted, indirect, password, payment, sending a message, or unsupported return {"steps":[]}.
+        Opening a site and showing links requires two actions. Select app before tiling. Select search before video. Select only the requested direction and topic.
+        MENU
+        \(lines)
+        """
+      let arg = try JSONEncoder().encode([
+        "instructions": palette == nil ? instruction : compact, "input": input,
+      ])
       let data = try await mlx.request(arg)
       guard let result = try? JSONDecoder().decode([String: [String]].self, from: data),
         result.count == 1, let steps = result["steps"]
       else { throw Fault("Invalid model JSON") }
-      return steps
+      guard palette != nil else { return steps }
+      return try steps.map { code in
+        guard let index = codes.firstIndex(of: code) else { throw Fault("Unknown menu choice") }
+        return menu[index]
+      }
     }
     #if canImport(FoundationModels)
       if model == "apple", #available(macOS 26.0, *), Self.appleReady {

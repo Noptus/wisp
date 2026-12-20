@@ -2,7 +2,10 @@ import AppKit
 
 signal(SIGPIPE, SIG_IGN)
 let args = Array(CommandLine.arguments.dropFirst())
-if args.first == "--task-bench" {
+if args.first == "--task-bench"
+  || (Bundle.main.bundleIdentifier == "org.noptus.WispTasks"
+    && !["--check", "--tasks", "--text"].contains(args.first ?? ""))
+{
   let bench = MainActor.assumeIsolated { TaskBenchDelegate() }
   let app = NSApplication.shared
   app.setActivationPolicy(.regular)
