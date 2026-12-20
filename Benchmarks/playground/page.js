@@ -28,7 +28,7 @@ function shuffle(items, random) {
 function render() {
   const container = byID("results");
   container.replaceChildren();
-  const query = byID("query").value.trim().toLowerCase();
+  const query = byID("query").value.trim().toLowerCase().replace(/^the +/, "");
   // These stories all belong to one collection.
   const entries = order.filter(([,title]) =>
     (title + " history of the roman empire").toLowerCase().includes(query));

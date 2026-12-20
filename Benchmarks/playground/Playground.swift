@@ -102,6 +102,78 @@ struct Playground {
     try await activate(t.rect.center, expected, move: move)
   }
 
+  // Feed actual final transcripts from offline audio replay into isolated navigation.
+  // Never interpolate a transcript in JavaScript or send a command to another app.
+  mutating func speechTrial(_ path: String, voice: Int) async throws {
+    let rows = try String(contentsOfFile: path, encoding: .utf8)
+      .split(separator: "\n").map { $0.components(separatedBy: "\t") }.filter {
+        $0.first == "clip" && $0.count >= 3
+      }
+    func heard(_ phrase: String) throws -> String {
+      let matches = rows.filter { $0[1] == phrase }
+      guard matches.indices.contains(voice) else { throw Fault("Missing replay for \(phrase)") }
+      let text = matches[voice][2]
+      guard !text.isEmpty, !text.contains(" | ") else {
+        throw Fault("Missing or split command \(phrase)")
+      }
+      return text
+    }
+    func plan(_ phrase: String) throws -> [Action] { Parser.parse(try heard(phrase)) }
+    let ids: [String] = try await read("testPage.begin(\(100 + voice))")
+    try await click(heard("select the search bar"), "query")
+    let query = try heard("search for the history of the Roman Empire")
+    let typed = Parser.preservingText(Parser.parse(query), original: query, spellings: [:])
+    guard case .type(let text, true) = typed.first,
+      text.lowercased() == "the history of the roman empire",
+      try plan("confirm action") == [.confirm]
+    else { throw Fault("Invalid spoken search or approval") }
+    let browser = view
+    let _: Void = try await withCheckedThrowingContinuation { continuation in
+      browser.callAsyncJavaScript(
+        "if(document.activeElement.id !== 'query') throw Error('No focus'); document.activeElement.value = query; document.querySelector('form').requestSubmit();",
+        arguments: ["query": text], in: nil, in: .page
+      ) { result in
+        continuation.resume(with: result.map { _ in () })
+      }
+    }
+    let submitted: Bool = try await read("testPage.submitted()")
+    try check(submitted, "Spoken query failed")
+    let choice = try await resolve(heard("click the second result"))
+    guard let target = choice.first,
+      let (_, ordered) = Ranking.ordinal("second result", try await list())
+    else { throw Fault("No ordinal match") }
+    var context = Context()
+    context.record(target, ordered: ordered)
+    try await activate(target.rect.center, ids[1])
+    try await waitFor("testPage.current()", ids[1])
+    try check(
+      try plan("scroll down") == [.scroll(1, false)] && plan("faster") == [.speed(1.5)]
+        && plan("stop") == [.stop], "Motion speech")
+    let reached: Bool = try await read("testPage.comments()")
+    try check(reached, "Scroll to comments")
+    try check(try plan("go back") == [.key(.back)], "Back")
+    _ = try await view.evaluateJavaScript("history.back()")
+    try await waitFor("testPage.current()", "collection")
+    context.back()
+    guard case .relative(let correction, _) = try plan("no, the other one").first,
+      case .number(let n, _) = try plan("two").first
+    else { throw Fault("No spoken correction") }
+    let choices = context.resolve(correction, in: try await list())
+    try check(choices.count == 3 && n == 2, "Corrected selection")
+    try await activate(choices[n - 1].rect.center, ids[2])
+    try await waitFor("testPage.current()", ids[2])
+    _ = try await view.evaluateJavaScript("history.back()")
+    try await waitFor("testPage.current()", "collection")
+    try check(try plan("show links") == [.show(.links)], "Spoken link filter")
+    let links = try await list().filter { $0.role == "AXLink" }
+    try check(links.count == 4, "Link list")
+    try await activate(links[n - 1].rect.center, ids[1])
+    try await waitFor("testPage.current()", ids[1])
+    try check(try plan("pause listening") == [.pause], "Pause")
+    _ = try await view.evaluateJavaScript("history.back()")
+    try await waitFor("testPage.current()", "collection")
+  }
+
   mutating func trial(_ seed: Int) async throws {
     let keys: [String] = try await read("testPage.begin(\(seed))")
     layouts.insert(keys)
@@ -183,6 +255,15 @@ struct Playground {
     try await waitFor("typeof start", "function")
     _ = try await view.evaluateJavaScript(
       String(contentsOf: folder.appendingPathComponent("probe.js"), encoding: .utf8))
+    if let log = ProcessInfo.processInfo.environment["SPEECH_REPLAY"] {
+      for voice in 0..<2 { try await speechTrial(log, voice: voice) }
+      print(
+        "Two synthetic speech workflows passed, \(checks) checks, \(activations) verified activations"
+      )
+      checks = 0
+      activations = 0
+      timings.removeAll()
+    }
     for i in 1...n {
       let seed = i * 48271
       do { try await trial(seed) } catch { throw Fault("Seed \(seed), \(error)") }

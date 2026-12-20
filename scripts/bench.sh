@@ -6,7 +6,6 @@ scripts/swift build -c release -j 4
 bin="$(scripts/swift build -c release --show-bin-path)/Wisp"
 mkdir -p .bench
 "$bin" --check | tee .bench/commands.log
-Benchmarks/playground/test.sh | tee .bench/playground.log
 for speaker in Samantha Daniel; do python3 scripts/synthesize.py "$speaker"; done
 python3 scripts/stress.py
 python3 scripts/voices.py
@@ -19,6 +18,7 @@ run_batch() {
     grep 'maximum resident' "$out.time"
 }
 TDT=1 run_batch adaptive .bench/Samantha/*.wav .bench/Daniel/*.wav
+SPEECH_REPLAY=.bench/adaptive.log Benchmarks/playground/test.sh | tee .bench/playground.log
 TDT=1 run_batch voices .bench/voices/*/*.wav
 TDT=1 PTT=1 run_batch release .bench/voices/*/*.wav
 for set in quiet pauses Thomas; do TDT=1 run_batch "$set" ".bench/$set/"*.wav; done
