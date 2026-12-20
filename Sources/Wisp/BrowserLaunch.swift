@@ -65,7 +65,34 @@ enum BrowserLaunch {
     return SecStaticCodeCheckValidity(code, flags, requirement) == errSecSuccess
   }
 
-  @MainActor static func open(_ url: URL, prefer pid: pid_t) async throws -> NSRunningApplication {
+  /// A same-host page can be an unrelated document or an old search.
+  static func matches(_ page: URL, requested: URL) -> Bool {
+    guard approved(requested), page.scheme == "https", page.port == nil, page.user == nil,
+      page.password == nil,
+      let host = requested.host?.lowercased(), let current = page.host?.lowercased(),
+      current == host || current == "www." + host || "www." + current == host
+    else { return false }
+    if requested.query == nil { return page.path.isEmpty || page.path == "/" }
+    guard
+      let topic = URLComponents(url: requested, resolvingAgainstBaseURL: false)?.queryItems?.first,
+      let expected = topic.value
+    else { return false }
+    if host == "www.youtube.com" { return VideoResults.verifiedPage(page, query: expected) }
+    if host == "en.wikipedia.org", page.path.hasPrefix("/wiki/") {
+      let article = String(page.path.dropFirst(6)).replacingOccurrences(of: "_", with: " ")
+      if Parser.clean(article) == expected { return true }
+    }
+    guard page.path == requested.path,
+      var parts = URLComponents(url: page, resolvingAgainstBaseURL: false),
+      let raw = parts.percentEncodedQuery
+    else { return false }
+    parts.percentEncodedQuery = raw.replacingOccurrences(of: "+", with: "%20")
+    return parts.queryItems?.filter({ $0.name == topic.name }) == [topic]
+  }
+
+  @MainActor static func open(
+    _ url: URL, prefer pid: pid_t, willActivate: (String) -> Void = { _ in }
+  ) async throws -> NSRunningApplication {
     try Task.checkCancellation()
     guard approved(url) else { throw Fault("Unsupported browser destination") }
     let workspace = NSWorkspace.shared
@@ -99,6 +126,7 @@ enum BrowserLaunch {
     }
     let config = NSWorkspace.OpenConfiguration()
     config.activates = true
+    willActivate(id)
     let opened = try await workspace.open([url], withApplicationAt: target, configuration: config)
     guard opened.bundleIdentifier == id, !reuse || opened.processIdentifier == pid,
       opened.bundleURL?.resolvingSymlinksInPath().path == target.resolvingSymlinksInPath().path
@@ -120,6 +148,17 @@ enum BrowserLaunch {
     guard browsers.contains("ai.perplexity.comet"), browsers.contains("com.vivaldi.Vivaldi"),
       !browsers.contains("ai.perplexity.comet.helper")
     else { throw Fault("Browser identity") }
+    let query = URL(string: "https://www.youtube.com/results?search_query=the%20roman%20empire")!
+    guard
+      matches(
+        URL(string: "https://www.youtube.com/results?search_query=the+roman+empire")!,
+        requested: query),
+      !matches(
+        URL(string: "https://www.youtube.com/results?search_query=another")!, requested: query),
+      !matches(
+        URL(string: "https://github.com/settings")!,
+        requested: URL(string: "https://www.github.com/")!)
+    else { throw Fault("Wrong destination") }
     for text in homepages.union([
       "https://www.youtube.com/results?search_query=the%20roman%20empire",
       "https://www.google.com/search?q=c%2B%2B", "https://github.com/search?q=swift",

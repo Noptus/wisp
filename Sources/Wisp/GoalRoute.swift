@@ -134,6 +134,7 @@ extension Engine {
     let deadline = now() + 24
     var expected = front
     var pinned: AXUIElement? = origin
+    var destination: URL?
     let screen = (NSScreen.screens.first { $0.frame.flipped.contains(pointer) } ?? NSScreen.main)?
       .visibleFrame.flipped
     func verify() throws {
@@ -214,33 +215,52 @@ extension Engine {
           }
         }
       case .visit(let url):
-        launching = version
-        defer { if launching == version { launching = nil } }
-        let opened = try await BrowserLaunch.open(url, prefer: expected)
+        defer {
+          if launching == version {
+            launching = nil
+            openingBrowser = nil
+          }
+        }
+        let opened = try await BrowserLaunch.open(url, prefer: expected) { id in
+          launching = version
+          openingBrowser = id
+        }
+        destination = url
         expected = opened.processIdentifier
         try verify()
         await index.clear()
       case .badges(let host, let mode):
         let pid = expected
-        let _: Bool = try await Readiness.wait(seconds: 8, timeout: "Couldn’t verify the new page")
-        {
+        guard let requested = destination, let hostname = requested.host,
+          hostname == host || hostname == "www." + host || hostname == "en." + host
+        else { throw Fault("Missing browser route") }
+        func pageWindow() async -> AXUIElement? {
+          await background {
+            guard let window = AX.window(pid), let page = AX.pageURL(window),
+              BrowserLaunch.matches(page, requested: requested)
+            else { return nil }
+            return window
+          }
+        }
+        let window: AXUIElement = try await Readiness.wait(
+          seconds: 8, timeout: "Couldn’t verify the new page"
+        ) {
           try verify()
-          guard
-            let hostName = await background({
-              AX.window(pid).flatMap(AX.pageURL)?.host?.lowercased()
-            }),
-            hostName == host || hostName == "www." + host
-              || (host == "wikipedia.org" && hostName == "en.wikipedia.org")
-          else { return nil }
-          if mode == .grid { return true }
+          guard let matched = await pageWindow() else { return nil }
+          if mode == .grid { return matched }
           let list = try await self.index.list(pid, refresh: true)
           return list.contains {
             mode == .links
               ? $0.role == "AXLink" : mode == .buttons ? $0.role.contains("Button") : true
-          } ? true : nil
+          } ? matched : nil
         }
+        guard await pageWindow() == window else { throw Fault("Page changed") }
         try verify()
+        activateScene(SceneKey(pid: pid, window: CFHash(window)))
+        context.touched = now()
         try await show(mode)
+        try verify()
+        guard await pageWindow() == window else { throw Fault("Page changed") }
         return
       case .video(let query, let ordinal):
         try await openVideo(query: query, ordinal: ordinal, pid: expected)
