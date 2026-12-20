@@ -110,6 +110,99 @@ struct TaskPlan: Equatable {
     .bottom: ["to the bottom", "to bottom", "page bottom", "very bottom"],
   ]
 
+  private static func normalized(_ source: String) -> String {
+    source.replacingOccurrences(of: ". ", with: " ")
+      .replacingOccurrences(of: " you tube ", with: " youtube ")
+      .replacingOccurrences(of: " git hub ", with: " github ")
+      .replacingOccurrences(of: " wiki pedia ", with: " wikipedia ")
+      .replacingOccurrences(of: " browser tab ", with: " tab ")
+  }
+
+  /// Each • masks one exact, ordered topic span. Check the words *around* it so a
+  /// proposal cannot choose a convenient substring or pair it with the next site.
+  private static func checkSearches(
+    _ source: String, original: String, destinations: [String]
+  ) throws {
+    let tokens = source.split(separator: " ").map(String.init)
+    let names = tokens.indices.filter { sites.contains(tokens[$0]) }
+    let markers = tokens.indices.filter { tokens[$0] == "•" }
+    let mismatch = Fault("Search sites and complete topics must match the request")
+    let cue =
+      #/\b(?:(?:search|look on) (?:google|youtube|github|wikipedia) for|search for|look for|find|look up|videos about|google the phrase) /#
+    if destinations.isEmpty {
+      if !names.isEmpty && source.firstMatch(of: cue) != nil { throw mismatch }
+      return
+    }
+    // Don't let a proposal hide an entire destination inside a longer topic.
+    // A site name alone can be data, as in "search Google for YouTube history".
+    if original.contains(" and ") || original.contains(" then ") {
+      let spokenSites = normalized(original).split(separator: " ").map(String.init).filter(
+        sites.contains)
+      guard Set(spokenSites) == Set(destinations) else { throw mismatch }
+    }
+    guard names.map({ tokens[$0] }) == destinations else { throw mismatch }
+
+    var clauses = [source]
+    if destinations.count == 2 {
+      if markers.count == 1 {
+        // A shared query requires an explicit pair of adjacent destinations.
+        let pair = destinations[0] + " and " + destinations[1]
+        let withOn = destinations[0] + " and on " + destinations[1]
+        guard source.contains(" \(pair) ") || source.contains(" \(withOn) ") else {
+          throw mismatch
+        }
+        clauses = [
+          source.replacingOccurrences(of: withOn, with: destinations[0])
+            .replacingOccurrences(of: pair, with: destinations[0])
+        ]
+      } else {
+        guard markers.count == 2 else { throw mismatch }
+        let left = max(names[0], markers[0])
+        let right = min(names[1], markers[1])
+        guard left < right,
+          let split = (left + 1..<right).first(where: {
+            ["and", "then", "open", "follow"].contains(tokens[$0])
+          })
+        else { throw mismatch }
+        clauses = [
+          " " + tokens[..<split].joined(separator: " ") + " ",
+          " " + tokens[(split + 1)...].joined(separator: " ") + " ",
+        ]
+      }
+    }
+    for (index, clause) in clauses.enumerated() {
+      let parts = clause.components(separatedBy: "•")
+      guard parts.count == 2 else { throw mismatch }
+      let prefix = parts[0]
+      let suffix = parts[1].trimmingCharacters(in: .whitespaces)
+      if let intro = prefix.firstMatch(of: cue) {
+        guard intro.range.upperBound == prefix.endIndex else { throw mismatch }
+      } else if index == 0 && (prefix.hasPrefix(" google ") || prefix.hasPrefix(" compare ")) {
+        guard prefix == " google " || prefix == " compare " else { throw mismatch }
+      } else if index == 1 {
+        // Ellipsis in "find A on X and B on Y" or "search X for A and Y for B".
+        guard
+          prefix.trimmingCharacters(in: .whitespaces).isEmpty || prefix == " google "
+            || prefix.hasSuffix(" \(destinations[index]) for ")
+            || prefix.hasSuffix(" \(destinations[index]) search for ")
+        else { throw mismatch }
+      } else if destinations.count == 1 {
+        // Other phrasings still undergo the general Step and literal-span checks.
+        continue
+      }
+      let rest = suffix.replacingOccurrences(
+        of: #"^(?:on (?:google|youtube|github|wikipedia)\b *)?(?:for me\b *)?(?:please\b *)?"#,
+        with: "", options: .regularExpression)
+      guard
+        rest.isEmpty
+          || rest.firstMatch(
+            of:
+              #/^(?:and (?:then )?|then )(?:open|play|pick|choose|start|show|number|put|bring|label|display|watch|select|zoom|scroll|highlight|give|click|go|switch|refresh|reload|make|take)\b/#
+          ) != nil
+      else { throw mismatch }
+    }
+  }
+
   init(_ raw: [String], input: String) throws {
     // The model can always decline, even when the utterance is out of bounds.
     if raw.isEmpty {
@@ -120,7 +213,7 @@ struct TaskPlan: Equatable {
       Self.eligible(input)
     else { throw Fault("Unsafe task request") }
     let plan = try raw.map(Step.init)
-    var source = " " + Parser.clean(input) + " "
+    let original = " " + Parser.clean(input) + " "
     var sites = [String]()
     var queries = [String]()
     for case .search(let site, let query) in plan {
@@ -130,7 +223,7 @@ struct TaskPlan: Equatable {
     }
     // A comparison can apply one spoken topic to both sites. Mask the complete
     // spans before looking for evidence of actions, so data cannot act as a verb.
-    var before = source[...]
+    var before = original[...]
     var tail = ""
     for (i, query) in queries.enumerated().reversed() {
       guard let span = before.range(of: " \(query) ", options: .backwards) else {
@@ -140,18 +233,10 @@ struct TaskPlan: Equatable {
       tail = "• " + before[span.upperBound...] + tail
       before = before[...span.lowerBound]
     }
-    source = (String(before) + tail).replacingOccurrences(of: ". ", with: " ")
-      .replacingOccurrences(of: " you tube ", with: " youtube ")
-      .replacingOccurrences(of: " git hub ", with: " github ")
-      .replacingOccurrences(of: " wiki pedia ", with: " wikipedia ")
-      .replacingOccurrences(of: " browser tab ", with: " tab ")
+    let source = Self.normalized(String(before) + tail)
     guard source.firstMatch(of: #/\bstop\b/#) == nil else { throw Fault("Interrupted request") }
     func mentions(_ phrases: String...) -> Bool { phrases.contains { source.contains(" \($0) ") } }
-    if sites.count == 2, let first = source.range(of: " \(sites[0]) "),
-      let second = source.range(of: " \(sites[1]) ")
-    {
-      guard first.lowerBound < second.lowerBound else { throw Fault("Search order changed") }
-    }
+    try Self.checkSearches(source, original: original, destinations: sites)
     let start = mentions(
       "open", "launch", "start", "switch to", "bring", "pull up", "fire up",
       "go to", "take me to", "get me", "load", "visit", "head to", "navigate to", "show", "put",
@@ -288,6 +373,17 @@ struct TaskPlan: Equatable {
         ["search:google:guitars", "search:wikipedia:guitars"]
       ),
       ("Find cats on Google and dogs on YouTube", ["search:google:cats", "search:youtube:dogs"]),
+      (
+        "Search Google for stars and YouTube for planets",
+        ["search:google:stars", "search:youtube:planets"]
+      ),
+      (
+        "Search GitHub for stars and Google for planets",
+        ["search:github:stars", "search:google:planets"]
+      ),
+      ("Research old town maps on Wikipedia", ["search:wikipedia:old town maps"]),
+      ("Search Google for YouTube history", ["search:google:youtube history"]),
+      ("Find art and design on Git Hub", ["search:github:art and design"]),
       ("Open GitHub and number all clickable things", ["visit:github", "show:numbers"]),
       ("Let's go back and scroll down", ["key:back", "scroll:down"]),
     ] {
@@ -302,6 +398,28 @@ struct TaskPlan: Equatable {
       ("Did he say open Notes?", ["app:notes"]),
       ("Run a Google search for cats and run Safari", ["search:google:cats"]),
       ("Find cats on Google and dogs on YouTube", ["search:google:dogs", "search:youtube:cats"]),
+      ("Find cats on Google and dogs on YouTube", ["search:google:dogs"]),
+      ("Find cats on Google and dogs on YouTube", ["search:google:cats"]),
+      ("Find cats on Google and dogs on YouTube", ["search:youtube:dogs"]),
+      ("Find cats on Google and dogs on YouTube", ["search:youtube:cats on google and dogs"]),
+      ("Find cats on Google and dogs on YouTube", ["search:google:cats", "search:youtube:cats"]),
+      (
+        "Find cats on Google and guide dogs on YouTube",
+        ["search:google:cats", "search:youtube:dogs"]
+      ),
+      ("Compare guitars on Google and Wikipedia", ["search:wikipedia:guitars"]),
+      (
+        "Compare blue guitars on Google and Wikipedia",
+        ["search:google:guitars", "search:wikipedia:guitars"]
+      ),
+      ("Search Google for stars then look up planets on Wikipedia", ["search:google:stars"]),
+      ("Open a new tab and find cats on Google", ["key:newTab"]),
+      ("Search Google for free open maps", ["search:google:free"]),
+      ("Google spring flowers", ["search:google:flowers"]),
+      ("Search YouTube for the Roman Empire", ["search:youtube:roman empire"]),
+      ("Search YouTube for the Roman Empire", ["search:youtube:the roman"]),
+      ("Find art and design on Git Hub", ["search:github:art"]),
+      ("Look up trains from Paris to Lyon on Wikipedia", ["search:wikipedia:trains from paris"]),
       ("Find cats on Google and dogs on Google", ["search:google:cats", "search:google:dogs"]),
       ("You said to open Calculator", ["app:calculator"]),
       ("Never mind, open Safari", ["app:safari"]),
