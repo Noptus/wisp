@@ -621,11 +621,18 @@ import SwiftUI
     }
     if live && now() - lastHUD > 0.075 { refreshHUD() }
   }
-  func route(_ text: String) {
-    let raw = Parser.corrected(
+  func normalizeSpeech(_ text: String) -> String {
+    let correcting =
+      !practice && engine.pending == nil && !engine.context.recent.isEmpty
+      && engine.owner == front && now() - engine.context.touched < 20
+    return Parser.corrected(
       text,
       numbered: !engine.grid.isEmpty || !engine.choices.isEmpty || expectingNumber,
-      moving: engine.motor.active, french: prefs.bool(forKey: "french"))
+      moving: engine.motor.active, french: prefs.bool(forKey: "french"),
+      correctingTarget: correcting)
+  }
+  func route(_ text: String) {
+    let raw = normalizeSpeech(text)
     if continuous && speechEnded > 0 {
       let elapsed = (now() - speechEnded) * 1000
       if (0...5000).contains(elapsed) {

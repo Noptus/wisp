@@ -72,6 +72,10 @@ enum Tests {
   }
   @MainActor static func check() async throws {
     try verify(Hotkeys.checkRightShiftGesture(), "tap Right Shift, reject typing and chords")
+    try verify(
+      Parser.parse("Open 5. In a new tab.") == [.number(5, .newTab)]
+        && Parser.parse("Pause. Listening.") == [.pause]
+        && Parser.parse("Click. Confirm action.") != [.confirm], "bounded continuation punctuation")
     try checkPracticeRun()
     try checkPracticeReport()
     print("50-command practice and report tests passed")
@@ -186,6 +190,20 @@ enum Tests {
     try verify(
       Parser.corrected("affiche la grille", numbered: false, moving: false, french: true)
         == "show grid", "French")
+    func withTarget(_ s: String, moving: Bool = false) -> [Action] {
+      Parser.parse(
+        Parser.corrected(s, numbered: false, moving: moving, french: false, correctingTarget: true))
+    }
+    try verify(
+      withTarget("Know the one above.") == [.relative("one above", .single)]
+        && withTarget("Know the one below.") == [.relative("one below", .single)],
+      "relative correction after a target")
+    try verify(
+      Parser.parse("Know the one below.").isEmpty
+        && withTarget("Know the one below.", moving: true).isEmpty
+        && withTarget("Know the one below me").isEmpty && withTarget("Know click").isEmpty
+        && withTarget("Yeah").isEmpty && withTarget("Okay").isEmpty
+        && withTarget("Know the other one and click").isEmpty, "no broad homophone substitutions")
     let display = CGRect(x: -1920, y: -240, width: 1920, height: 1080)
     let cell = display.cell(6).cell(2).cell(9)
     try verify(display.contains(cell) && cell.center.x < 0, "negative display origin")

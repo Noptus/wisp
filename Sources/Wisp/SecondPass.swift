@@ -127,8 +127,7 @@ extension App {
     }
     let numbered =
       !engine.grid.isEmpty || !engine.choices.isEmpty || expectingNumber
-    let clean = Parser.corrected(
-      text, numbered: numbered, moving: engine.motor.active, french: prefs.bool(forKey: "french"))
+    let clean = normalizeSpeech(text)
     guard gpuReady, engine.pending == nil,
       SecondPass.needsRepair(text, corrected: clean, aliases: aliases, pcm: pcm)
     else {

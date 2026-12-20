@@ -173,6 +173,16 @@ final class StreamDecoder {
     guard adaptive else { return pause }
     let candidate = Parser.clean(draft ?? text)
     let plan = Parser.parse(candidate)
+    // A numbered opening can be followed by "in a new tab". Don't commit a plain
+    // click on the first short pause and lose the user's requested destination.
+    if candidate.hasPrefix("open "), plan.count == 1, let first = plan.first {
+      switch first {
+      case .number(_, .single), .relative(_, .single), .target(_, .single):
+        return max(pause, 540 * 16)
+      default: break
+      }
+    }
+    if candidate == "scroll down" { return max(pause, 360 * 16) }
     // Protect unfinished phrases such as “click ... twelve” and “pause ... listening”.
     if [
       "show", "go", "open", "move", "select", "scroll", "double", "right", "search", "search for",

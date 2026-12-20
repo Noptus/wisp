@@ -108,8 +108,19 @@ struct Parser {
     // Never cut off background dialogue like “cancel the order” when there is no work to stop.
     return active || signal == .pause ? signal : nil
   }
-  static func corrected(_ raw: String, numbered: Bool, moving: Bool, french: Bool) -> String {
+  static func corrected(
+    _ raw: String, numbered: Bool, moving: Bool, french: Bool,
+    correctingTarget: Bool = false
+  ) -> String {
     let s = clean(raw)
+    // Only reinterpret an exact relative correction when a prior target exists.
+    // Never strip a leading homophone from a general command or from dictation.
+    if correctingTarget && !moving && s.hasPrefix("know the ") {
+      let reference = String(s.dropFirst("know the ".count))
+      if ["one below", "one above", "other one", "left one", "right one"].contains(reference) {
+        return "no the " + reference
+      }
+    }
     if french, let localized = translations[s] { return localized }
     if moving
       && [
@@ -142,6 +153,13 @@ struct Parser {
   static func parse(_ raw: String, aliases: [String: String] = [:]) -> [Action] {
     var s = clean(raw)
     guard !s.isEmpty, s.count <= 500 else { return [] }
+    // Sentence boundaries inserted during a pause are only joined for these
+    // specific continuations. Preserve domain names and literal text.
+    if s == "pause. listening" { s = "pause listening" }
+    if s == "scroll down. to the comments" { s = "scroll down to the comments" }
+    if s.hasPrefix("open "), s.hasSuffix(". in a new tab") {
+      s = String(s.dropLast(". in a new tab".count)) + " in a new tab"
+    }
     if let interrupt = interrupt(s) { return [interrupt] }
     if s == "confirm action" { return [.confirm] }
     if s.hasPrefix("when i say ") {

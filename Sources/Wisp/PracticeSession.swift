@@ -263,7 +263,8 @@ import SwiftUI
   private var aliases: [String: String] { prefs["aliases"] as? [String: String] ?? [:] }
   private func corrected(_ text: String) -> String {
     Parser.corrected(
-      text, numbered: numbered, moving: run.moving, french: prefs["french"] as? Bool ?? false)
+      text, numbered: numbered, moving: run.moving, french: prefs["french"] as? Bool ?? false,
+      correctingTarget: run.correctingTarget)
   }
   private func evaluate(
     _ version: Int, _ token: Int, _ text: String, _ end: Double, _ samples: [Float]

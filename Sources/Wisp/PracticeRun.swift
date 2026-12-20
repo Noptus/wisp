@@ -36,6 +36,11 @@ struct PracticeRun {
 
   // Recreate the scene implied by the preceding prompts even if recognition missed a step.
   // Never send the expected word to a decoder.
+  var correctingTarget: Bool {
+    guard let last = rows.last, last.matched else { return false }
+    if case .target = Parser.parse(last.expected).last { return true }
+    return false
+  }
   var gridActive: Bool {
     for row in rows.reversed() {
       switch Parser.parse(row.expected).first {
