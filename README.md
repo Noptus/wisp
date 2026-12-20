@@ -35,18 +35,27 @@ For more recognition help, install [uv](https://docs.astral.sh/uv/getting-starte
 | Hold Control–Option–Space | Speak one command, release to finalize. Change the shortcut under **Voice**. |
 | Tap Right Shift | Start or pause conversation. Tap it alone for less than 450 ms. Enabled by default under **Settings → Voice**. |
 | Control–Option–C | Also starts or pauses conversation, even with Right Shift disabled. |
+| F6 | Optional. Enable **Settings → Voice → Also use F6 as a listening toggle**. |
 | “Stop” | Stop movement, release a drag and cancel pending work. Conversation stays active. |
 | “Confirm action” | Approve the current request after checking the highlighted target. Say “Cancel” if unsure. |
 | Control–Option–Escape | Emergency stop. Cancels pending actions and listening. |
 
+## Try a longer command
+
+- “Put Safari and Notes side by side” arranges two resizable windows on the display under the pointer.
+- “Show me information about the three most recent PDFs in Downloads” selects files by modification date and asks Finder for details after verifying the selection.
+- “Search YouTube for Roman history and open the second video” asks for confirmation before sending the query to YouTube. Check the entire request, then say “Confirm action” or “Cancel”. It uses the active supported browser or opens Safari.
+
+The combined YouTube command counts distinct, visible video links exposed by Accessibility. If the page or video can’t be verified, try “Show links” and choose a badge. See [multi-step commands](docs/commands.md#multi-step-commands) for limits and more examples.
+
 ## Check your microphone
 
-For a quick check without saving a report, enable **Settings → Start → Practice without controlling other apps** and choose **Short command drill**. These 15 prompts help isolate [wrong words and missed short commands](docs/troubleshooting.md#a-word-is-wrong-or-missing). Use **Correct…** to save a recurring mishearing as a shortcut. Under **Shortcuts**, save spellings for names in dictated text and searches.
+For a quick check without saving a report, enable **Settings → Start → Practice without controlling other apps** and choose **Short command drill**. These 15 prompts help isolate [wrong words and missed short commands](docs/troubleshooting.md#a-word-is-wrong-or-missing). Use **Correct…** to save a recurring mishearing as a shortcut. Under **Shortcuts**, save spellings for names in dictated text and search fields.
 
 For a record of what worked, choose **50-command test…** from the waveform menu. It uses Parakeet Realtime and TDT v3 with the optional Qwen recheck. The test scores speech without clicking, typing or opening apps.
 
 1. Select the microphone and choose **Start & save results**. Wait for **Speak now** before each phrase.
-2. Say the prompt once. If nothing registers, choose **Mark missed** to skip it. Use **Undo last** to retry a false start. Tap **Right Shift** to pause or resume after starting.
+2. Say the prompt once. If nothing registers, choose **Mark missed** to skip it. If background sound advances the test, choose **That was noise**. **Undo last** lets you retry an answer without counting a false start. After starting, pause or resume with **Right Shift** or **F6** if enabled.
 3. Choose **Review results** or **Show report**. Each answer updates one private Markdown file under `~/Library/Application Support/WhisperMouse/Practice/`. It contains recognized words and timings. No microphone audio is saved. [Learn how to read the report](docs/troubleshooting.md#the-50-command-test).
 
 ## Optional visual search

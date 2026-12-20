@@ -3,8 +3,8 @@
 Wait for **Listening** or **Practice** before speaking. **Control–Option–Escape** is the emergency stop, even during recognition.
 
 - **One command** · Hold **Control–Option–Space** until the last sound. Releasing it finalizes the command and can leave movement running.
-- **Conversation** · Tap **Right Shift** alone for less than 450 ms. Leave a short pause between commands. Tap again to end listening. **Control–Option–C** works too. To disable the default tap gesture, turn off **Settings → Voice → Tap Right Shift to start or pause listening**.
-- **Practice** · Choose **50-command test…** from the menu bar and select **Start & save results** for a [local scorecard](troubleshooting.md#the-50-command-test). During the test, commands are scored without controlling the Mac. Right Shift pauses or resumes the test. Close the test window to return to Settings.
+- **Conversation** · Tap **Right Shift** alone for less than 450 ms. Leave a short pause between commands. Tap again to end listening. **Control–Option–C** works too. Under **Settings → Voice** you can disable **Tap Right Shift to start or pause listening** or enable **Also use F6 as a listening toggle**. F6 is off by default.
+- **Practice** · Choose **50-command test…** from the menu bar and select **Start & save results** for a [local scorecard](troubleshooting.md#the-50-command-test). During the test, commands are scored without controlling the Mac. Use Right Shift or F6 if enabled to pause or resume the test. Choose **That was noise** if background sound advanced a prompt. Close the test window to return to Settings.
 
 ## Stop, pause or approve
 
@@ -56,6 +56,23 @@ Try “Open the second result”, then “Go back”. Wait for the list to reapp
 
 During continuous movement a relative selection stops the motor first. Repeat the selection while stationary. Switching apps dismisses the active selection and cancels pending confirmations. Return to the same window within two minutes to try a follow-up. WhisperMouse looks for the earlier controls again using their labels, roles and positions. If names changed or a new window opened, use “Show links” to start over. Visual suggestions are excluded from this history.
 
+## Multi-step commands
+
+Speak a complete phrase in one turn. If you like to pause between clauses, keep push-to-talk held through the last word. Watch the step indicator and say “Stop” to cancel remaining work. Earlier steps can leave a window open or a page loaded.
+
+| Say | What happens |
+|---|---|
+| “Search YouTube for Roman history” or “Find Roman history on YouTube” | Asks before sending the query. Also supports Google, GitHub and English Wikipedia. Try “Look up Roman roads on Wikipedia”. |
+| “Search YouTube for Roman history and open the second video” | After confirmation, searches YouTube and tries to open the second qualifying video. Specify first through tenth. |
+| “Open GitHub and show links” | Opens the site and checks the page before showing badges. Also try “Go to Google and show the grid”. Links, buttons, numbers and grid are supported on the four sites above. |
+| “Put Safari and Notes side by side” or “Open Safari on the left and Notes on the right” | Opens two different supported apps and fits their active windows to opposite halves of the display under the pointer. |
+| “Show me the three most recent PDFs in Downloads” | Opens Downloads in Finder and selects the requested number by modification date. Use one through ten. |
+| “Show me information about the three most recent PDFs in Downloads” | Also sends Get Info if Finder exposes the exact selection. |
+
+**Before a site search**, check the displayed site, query and any requested video number. Say “Confirm action” in the same window within 12 seconds or “Cancel”. One approval covers the search and requested video. The browser sends the query to the site. These site commands use the supported browser in front, falling back to Safari. Keep queries short, up to 120 normalized characters. Sensitive phrases, long digit sequences and extra action clauses can be rejected.
+
+The combined YouTube command counts visible, labeled links to distinct YouTube watch pages in screen order. It needs the matching search URL and a stable video link exposed by Accessibility. Shorts, duplicates and some promoted links are filtered, so numbering can differ from the page. If the choice matters, leave off the video step and say “Show links” after the results appear.
+
 ## Browsing, text and apps
 
 | Task | Examples and limits |
@@ -65,10 +82,10 @@ During continuous movement a relative selection stops the motor first. Repeat th
 | Browse | “Go back”, “Forward”, “Refresh”, “Address bar”, “Find”, “Next tab”, “Previous tab”, “New tab”, “Close tab”. Close tab requires a supported browser and confirmation. If the cursor is in an editable field, Back or Forward may move the insertion point instead of navigating. |
 | Display and media | “Zoom in”, “Zoom out”, “Full screen”, “Play”, “Pause”, “Volume up”, “Volume down”, “Skip forward a little”, “Rewind”. Play and pause both toggle macOS media playback. Seeking sends an arrow key in a browser and depends on player focus. |
 | Enter text | Focus a regular editable field first. “Type local voice control” inserts words. “Search for Roman roads” types the query, then asks before pressing Return. Sites can send suggestions while you type. |
-| Work with selections | “Select all”, “Copy”. In Finder, “Select the three most recent PDFs” selects up to three PDFs from Downloads by modification date. “Show me their information” sends Get Info. |
+| Work with selections | “Select all”, “Copy”. In Finder, “Select the three most recent PDFs” requires three PDFs in Downloads and selects them by modification date. “Show me their information” sends Get Info. |
 | Arrange windows | “Put this window on the left”, “Move window right”, “Center window”, “Maximize this window”, “Open Preview on the right”, “Switch applications”. Some windows restrict resizing. Preview may need a document open before it has a window to move. |
 
-Direct dictation and searches preserve recognized capitalization and accents when the prefix is clear. A final period is removed. “Type coffee and then click” inserts those words as text. In **Shortcuts → Spelling in searches and dictated text**, map “whisper mouse” to “WhisperMouse” to preserve a name. The replacement is applied after classifying the command. It cannot add actions. Keep confidential information out of dictated text and saved phrases.
+Direct dictation and searches in an editable field preserve recognized capitalization and accents when the prefix is clear. Site searches above use normalized text. A final period is removed. “Type coffee and then click” inserts those words as text. In **Shortcuts → Spelling in searches and dictated text**, map “whisper mouse” to “WhisperMouse” to preserve a name. The replacement is applied after classifying the command. It cannot add actions. Keep confidential information out of dictated text and saved phrases.
 
 ## Personal shortcuts
 

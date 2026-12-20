@@ -22,20 +22,24 @@ WhisperMouse has no remote control server, cloud inference fallback, analytics o
 
 Opening **50-command test…** stops desktop automation. The test starts only after **Start & save results**. It uses the microphone to score commands without executing them. Each answer, manual skip or undo updates a private text file in `~/Library/Application Support/WhisperMouse/Practice/`. The report includes the time, a shortened microphone name, prompts, recognized words, the original transcript when a GPU correction is used, results and timing estimates. No microphone audio is saved or used for training.
 
+If a nearby voice advances the test, **That was noise** removes the latest recorded answer and its timing from the updated report. Only the false-start count remains for that attempt. The earlier report may already have contained the words. **Undo last** removes the last answer or manual skip without increasing that count.
+
 The app limits each report to owner read and write access. It tries to redact sensitive phrases, but unexpected words and nearby voices can appear. Keep the room quiet, pause before talking to someone and check the file before sharing. **Show report** reveals it in Finder. Reports remain after the test closes. To remove one, close the test and move the corresponding `.md` file to the Trash.
 
 ## What goes online
 
 The initial build retrieves Swift dependencies and the installer downloads pinned speech artifacts from Hugging Face. The optional speech and vision installers download Python packages and model files. **Models → Download & verify** may fetch missing or damaged Parakeet files. Benchmark comparison and setup scripts can download additional models and build dependencies. These downloads expose the normal request metadata to their hosts.
 
-Commands can interact with online apps. Opening a site sends a browser request. Typing in a search field can trigger suggestions or autosave before you press Return. The receiving app controls those behaviors. Opening websites, attachments or documents can have side effects independently of WhisperMouse.
+Opening a site sends a browser request. For “Search YouTube for Roman history”, WhisperMouse first shows the site and query. Saying “Confirm action” in the same window authorizes opening a search URL in the active supported browser or Safari. The destination receives the query and the browser may keep it in history. If the command also requests a numbered YouTube video, the same approval covers opening that video. Say “Cancel” if any part is wrong.
+
+“Search for Roman history” uses the focused text field. It types before asking to press Return. Sites can send suggestions or autosave while you type. Keep private information out of searches. Opening websites, attachments or documents can have side effects independently of WhisperMouse.
 
 ## Permissions
 
 - [Microphone](https://support.apple.com/en-us/guide/mac-help/mchla1b1e1fe/mac) enables voice input, including practice.
-- [Accessibility](https://support.apple.com/en-ie/guide/mac-help/mh43185/27/mac/27) permits desktop control and inspection of interface elements. WhisperMouse observes physical input to stop automation and detect an isolated Right Shift tap. It does not save key or pointer activity. The tap gesture is on by default and can be disabled under **Settings → Voice** without changing the emergency shortcut.
+- [Accessibility](https://support.apple.com/en-ie/guide/mac-help/mh43185/27/mac/27) permits desktop control and inspection of interface elements. WhisperMouse observes physical input to stop automation and detect an isolated Right Shift tap. It does not save key or pointer activity. Under **Settings → Voice**, the Right Shift tap is on by default and F6 is optional. Neither setting changes the emergency shortcut. During a site command, WhisperMouse can inspect the active document URL and visible link destinations through Accessibility.
 - [Screen & System Audio Recording](https://support.apple.com/en-us/guide/mac-help/mchld6aa7d23/mac) enables optional window screenshots. The visual search path does not record system audio.
-- Selecting recent PDFs reads file metadata in Downloads. macOS may ask for access to that folder when you use this command.
+- Selecting recent PDFs reads filenames and modification dates in Downloads. The combined Get Info command also checks the selected file URLs in Finder. macOS may ask for access to that folder when you use this command.
 
 Use **System Settings → Privacy & Security** to review or revoke permissions. Grant access only to a copy of the app you trust. No administrator privileges, Full Disk Access or cloud Speech Recognition permission are needed for the normal setup.
 

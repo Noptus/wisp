@@ -9,7 +9,9 @@ WhisperMouse is a Swift Package Manager executable called `Wisp`. The [build scr
 3. By default Parakeet TDT v3 decodes the complete utterance. Push-to-talk waits for release, captures at least 105 ms more audio to accommodate delayed packets and flushes the last partial frame. Conversation mode waits for a configurable quiet interval. The streaming model can also finalize alone.
 4. The app suppresses duplicate dispatch after a partial interrupt. A command belongs to the app that had focus at speech onset. Switching away and back invalidates the utterance. Interrupts remain available across app changes. Practice mode sends the result to the walkthrough. Each consumer checks its session identifier before updating state. A new consumer waits for its predecessor before resetting the shared model.
 
-With adaptive timing enabled in conversation, TDT can draft a result after 180 ms of quiet. New speech discards that draft. With the default 320 ms setting, a short recognized command can finish after 260 ms of quiet. Stop and pause-listening commands can finish after 200 ms. Unrecognized phrases, incomplete prefixes, dictation, searches and potentially unfinished commands such as “Click” or “Pause” get at least 480 ms. These are silence thresholds. Device buffering, model time and dispatch also affect what the user experiences.
+With adaptive timing enabled in conversation, TDT can draft a result after 180 ms of quiet. New speech discards that draft. With the default 320 ms setting, a short recognized command can finish after 260 ms of quiet. Stop and pause-listening commands can finish after 200 ms. Unrecognized phrases, incomplete prefixes, dictation, “Search for” queries and potentially unfinished commands such as “Click” or “Pause” get at least 480 ms. “Scroll down” gets at least 360 ms. Potential multi-step commands and openings that could continue with “in a new tab” get at least 540 ms. These are silence thresholds. Device buffering, model time and dispatch also affect what the user experiences.
+
+The default Right Shift tap is recognized by passive input monitors. The optional F6 shortcut and Control–Option–C are registered hotkeys. These controls toggle conversation or, after the user opts in, pause and resume the 50-command test.
 
 The emergency hotkey takes a separate path. It calls the main-actor stop handler directly. The handler stops the motor, releases a synthetic drag, revokes pending approvals, cancels asynchronous work, forgets session context and requests microphone shutdown. Swift task cancellation is cooperative. A Core ML prediction may finish in the background. Results must still pass cancellation, session or generation checks before dispatch.
 
@@ -34,6 +36,18 @@ A recheck may stop or pause, adjust active movement speed, toggle media playback
 | [Overlay.swift](../Sources/Wisp/Overlay.swift) | Presents nonactivating panels that pass mouse input through to the active app. It converts global top-left screen points to each display’s local coordinates. |
 
 The index can answer repeated queries for up to 1.6 seconds while the app, window and bounds match. Explicit number requests refresh it. App changes and several actions invalidate it. Large pages can outgrow the traversal budget. The cache is a hint, and a visible badge never guarantees a successful click.
+
+## Multi-step commands
+
+[Goals.swift](../Sources/Wisp/Goals.swift) recognizes complete phrases before the parser splits generic sequences at “and”. A malformed goal returns no actions. Each accepted goal is a single typed action outside the repeat list. [GoalRoute.swift](../Sources/Wisp/GoalRoute.swift) expands it into at most four steps. The engine tracks command generation and foreground process across steps. [GoalCheck.swift](../Sources/Wisp/GoalCheck.swift) polls read-only conditions with bounded backoff, discarding cancelled or late observations. A failed check ends the route without retrying an input event.
+
+- **Windows and files** · Pin the active window after launching each app, then check its position and width after tiling. Before Get Info, match Finder’s selected file URLs against the requested PDFs.
+- **Browsing** · Use the foreground supported browser or launch Safari. The overlay step checks the active document host. A site search requires approval in the original window before opening an HTTPS URL with an encoded query. The query stays data throughout.
+- **YouTube** · [VideoResults.swift](../Sources/Wisp/VideoResults.swift) checks the page URL and query, filters visible Accessibility links by role, label, size and direct watch URL, sorts by screen position and deduplicates video IDs. The requested position must yield the same URL on two observations. Before clicking once, the engine rechecks the window, page, target and destination. This path does not substitute an OCR or vision guess.
+
+## Practice results
+
+[PracticeSession.swift](../Sources/Wisp/PracticeSession.swift) scores plans without invoking desktop execution. [PracticeRun.swift](../Sources/Wisp/PracticeRun.swift) tracks matches, misses, skips and false starts. **That was noise** removes the last recorded answer and its timing, increments the false-start count and restores that prompt. After opt-in, [PracticeReport.swift](../Sources/Wisp/PracticeReport.swift) atomically replaces a private text report with the current results. See [retention and removal](privacy.md#optional-practice-reports).
 
 ## Following a reference
 

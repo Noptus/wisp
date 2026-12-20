@@ -33,15 +33,17 @@ To isolate microphone startup and delivery lag, run `scripts/live-test.sh --mic-
 Choose **50-command test…** from the waveform menu to score speech without operating other apps. This test needs Microphone permission. It loads Parakeet Realtime and TDT v3. If you want to include the optional GPU recheck, wait for **Parakeet + Qwen** before starting.
 
 1. Choose your microphone, then **Start & save results**. Wait for **Speak now** before each phrase, including after a pause.
-2. Say the prompt once. The test advances after each scored answer, including a wrong one. Choose **Mark missed** while listening if a word never registers. This counts as a manual skip. Use **Undo last** to remove a false start and repeat that prompt.
-3. Tap **Right Shift** to pause or resume after starting. You can also use **Pause** and **Resume test**. The test pauses after 90 seconds of inactivity. Closing the window ends the run.
+2. Say the prompt once. The test advances after each scored answer, including a wrong one. Choose **Mark missed** while listening if a word never registers. This counts as a manual skip. If background sound advances a prompt, choose **That was noise** before the next answer. It counts a false start separately, removes the latest answer and its timing from the report, and restores the prompt. **Undo last** lets you retry an answer or skip without adding a false start.
+3. Tap **Right Shift** or press **F6** if enabled to pause or resume after starting. You can also use **Pause** and **Resume test**. The test pauses after 90 seconds of inactivity. Closing the window ends the run.
 4. Choose **Review results** to check individual answers. **Show report** reveals the [private Markdown report](privacy.md#optional-practice-reports) in Finder. Each answer updates the same file. Leave it in place until the test ends. If a write fails, check free space and choose **Retry save**.
 
 A match means the planned action was correct. Different words can produce the same action, and saved corrections affect the score. The test simulates grid and movement context from the prompts, even if an earlier answer was missed. Compare misses and manual skips separately. The p50, p95 and maximum values summarize available estimates from the end of speech to a command plan. They exclude desktop execution. For a useful comparison, repeat the test at the same distance and change only one setting or microphone.
 
-## Right Shift does nothing
+## Right Shift or F6 does nothing
 
-Check **Settings → Voice → Tap Right Shift to start or pause listening**. Tap and release the right-hand Shift key in less than 450 ms, with no other key, mouse movement, click or scroll. Disable the gesture here if it starts sessions accidentally. **Control–Option–C** and the menu bar still work. **Control–Option–Escape** remains the emergency stop. In the 50-command test, start with **Start & save results** before using the tap gesture.
+Check **Settings → Voice → Tap Right Shift to start or pause listening**. Tap and release the right-hand Shift key in less than 450 ms, with no other key, mouse movement, click or scroll. Disable the gesture here if it starts sessions accidentally.
+
+F6 is off by default. Pause listening and enable **Settings → Voice → Also use F6 as a listening toggle**. If **F6 is in use** appears, use Right Shift, **Control–Option–C** or the menu bar. **Control–Option–Escape** remains the emergency stop. In the 50-command test, start with **Start & save results** before using the tap gesture.
 
 ## The optional speech recheck
 
@@ -65,6 +67,16 @@ Choose **Start → Check again**. If Accessibility is missing, enable the instal
 - **Protected app or field** · Complete the task manually. Credential dialogs, security settings and known sensitive apps are excluded from normal control.
 - **Window cannot be moved** · Exit full screen and try again. Some apps enforce a minimum size or prohibit resizing.
 - **Visual search unavailable** · Check the optional Screen Recording permission, restart if macOS asks and enable visual search under **Models**. Visual search requires an identifiable foreground window. If the optional UI-Venus toggle is unavailable, check that `scripts/vision.sh` finished successfully.
+
+## A multi-step command stops early
+
+Check the [supported phrases](commands.md#multi-step-commands) and the last step shown. Completed steps stay in effect.
+
+- **Only the first part ran** · Hold push-to-talk until the end of the sentence. Avoid pausing after the site or app name.
+- **Search expired or window changed** · Repeat the site search, check the displayed request and say “Confirm action” in the same window within 12 seconds. The command uses a supported foreground browser or launches Safari.
+- **Can’t verify that video** · The combined search needs a matching YouTube results page and enough distinct, visible watch links exposed through Accessibility. Redirects, moving results or missing link URLs can prevent selection. Let the page settle and say “Show links” to choose a number yourself.
+- **Couldn’t fit the window** · Make sure both apps have a resizable window open outside full screen. Move the pointer to the desired display before starting.
+- **Too few PDFs or unverified selection** · Ask for fewer files or check Downloads in Finder. Get Info requires Finder to expose the selected file URLs. If it cannot, check the selection yourself before using Finder’s Get Info.
 
 ## Install, model and launch problems
 
