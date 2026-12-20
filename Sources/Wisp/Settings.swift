@@ -102,16 +102,23 @@ struct Settings: View {
       ).fixedSize(horizontal: false, vertical: true)
       Toggle("Practice without controlling other apps", isOn: $app.practice)
         .onChange(of: app.practice) { _, _ in
-          app.halt()
-          app.practiceStep = 0
+          app.resetPractice(drill: false)
         }
       if app.practice {
         let step = app.practiceStep
-        Text(
-          step == 3
-            ? "Done! Turn off practice to control your Mac."
-            : "\(step+1) of 3   •   Say “\(["Show grid","Six","Stop",""][step])”"
-        ).fontWeight(.medium)
+        let exercises = app.exercises
+        HStack {
+          Text(
+            step >= exercises.count
+              ? "Done!  \(step) matched  ·  \(app.missed) retries"
+              : "\(step+1) of \(exercises.count)   •   Say “\(exercises[step])”"
+          ).fontWeight(.medium)
+          Spacer()
+          Button(app.drill ? "Restart drill" : "Short command drill") {
+            app.resetPractice(drill: true)
+          }
+        }
+        if !app.coaching.isEmpty { Text(app.coaching).foregroundStyle(.secondary) }
         if transcript {
           HStack {
             Text(
@@ -122,7 +129,9 @@ struct Settings: View {
             if !app.lastFinal.isEmpty {
               Button("Correct…") {
                 app.phrase = Parser.clean(app.lastFinal)
-                app.command = ""
+                app.command =
+                  step < exercises.count && !app.coaching.hasPrefix("Matched")
+                  ? exercises[step] : ""
                 app.halt()
                 app.tab = 3
               }
@@ -140,7 +149,13 @@ struct Settings: View {
       Text("First commands")
     }
     if !app.hotkeysReady {
-      Text("Shortcut conflict. Change your talk key under Voice.").foregroundStyle(.red)
+      Text(
+        !app.keys.registered(0)
+          ? "Emergency shortcut unavailable. Listening is disabled."
+          : !app.keys.registered(1)
+            ? "Change your talk key under Voice."
+            : "Conversation shortcut unavailable. Use Start conversation."
+      ).foregroundStyle(.red)
     }
   }
   @ViewBuilder var voice: some View {
@@ -214,7 +229,7 @@ struct Settings: View {
       TextField("When I say", text: $app.phrase, prompt: Text("reading mode"))
       TextField("Do this", text: $app.command, prompt: Text("full screen and scroll down"))
       HStack {
-        let plan = Parser.plan(Parser.clean(app.command))
+        let plan = Parser.aliasPlan(Parser.clean(app.command))
         Text(plan.isEmpty ? "Use a supported command" : "\(plan.count) validated action(s)")
           .foregroundStyle(.secondary)
         Spacer()
@@ -222,7 +237,27 @@ struct Settings: View {
           app.add(app.phrase, app.command)
           app.phrase = ""
           app.command = ""
-        }.disabled(plan.isEmpty || app.phrase.isEmpty)
+        }.disabled(
+          plan.isEmpty || Parser.clean(app.phrase).isEmpty || Parser.clean(app.phrase).count > 60
+            || Parser.interrupt(Parser.clean(app.phrase)) != nil
+            || Parser.clean(app.phrase) == "confirm action")
+      }
+    }
+    Section("Spelling in searches and dictated text") {
+      TextField("Recognized words", text: $app.pronounced, prompt: Text("whisper mouse"))
+      TextField("Write as", text: $app.written, prompt: Text("WhisperMouse"))
+      Button("Save spelling") {
+        app.spell(app.pronounced, as: app.written)
+        app.pronounced = ""
+        app.written = ""
+      }.disabled(!Parser.validSpelling(app.pronounced) || !Parser.validSpelling(app.written))
+      ForEach(app.spellings.keys.sorted(), id: \.self) { key in
+        HStack {
+          Text(key)
+          Spacer()
+          Text(app.spellings[key] ?? "").foregroundStyle(.secondary)
+          Button("Remove") { app.spell(key, as: nil) }
+        }
       }
     }
     Section("Saved phrases") {

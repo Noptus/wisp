@@ -26,7 +26,11 @@ import SwiftUI
   private var level = 0.0, lastHUD = 0.0
   private var messageUntil = 0.0
   private var previous: NSRunningApplication?
-  private var sleepTime = 0.0
+  private var sleepTime = Date.distantPast
+  private(set) var source = SpeechSource()
+  private var inputDelay = 0.0
+  private var speechEnded = 0.0
+  private var micLag = 0.0
   private var wakeSession = false
   private var pressed = false
   private var suppressFinal = false
@@ -58,7 +62,33 @@ import SwiftUI
   @Published var launchAtLogin = SMAppService.mainApp.status == .enabled
   @Published var tab = 0
   @Published var aliases = [String: String]()
+  @Published var spellings = [String: String]()
   @Published var practiceStep = 0
+  @Published var drill = false
+  @Published var missed = 0
+  @Published var coaching = ""
+  var exercises: [String] {
+    drill
+      ? [
+        "Stop", "Click", "Two", "Six", "Seven", "Nine", "Show grid", "Show numbers",
+        "Move left", "Scroll down", "Faster", "Slower", "There", "Double click", "Go back",
+      ]
+      : ["Show grid", "Six", "Stop"]
+  }
+  var expectingNumber: Bool {
+    guard practice, practiceStep < exercises.count else { return false }
+    if case .number = Parser.parse(exercises[practiceStep]).first { return true }
+    return false
+  }
+  func resetPractice(drill: Bool) {
+    halt()
+    self.drill = drill
+    practiceStep = 0
+    missed = 0
+    coaching = ""
+  }
+  @Published var pronounced = ""
+  @Published var written = ""
   @Published var phrase = ""
   @Published var command = ""
   @Published var settingsError = ""
@@ -70,6 +100,7 @@ import SwiftUI
       "threshold": 0.0015,
     ])
     aliases = prefs.dictionary(forKey: "aliases") as? [String: String] ?? [:]
+    spellings = prefs.dictionary(forKey: "spellings") as? [String: String] ?? [:]
     item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     item.menu = NSMenu()
     item.menu?.delegate = self
@@ -159,6 +190,11 @@ import SwiftUI
     let next = NSWorkspace.shared.frontmostApplication
     engine.changedApp(previous)
     if next?.processIdentifier != getpid() { previous = next }
+    if !practice {
+      source.changed()
+      gpuCorrection?.cancel()
+      gpuCorrection = nil
+    }
   }
   @objc func locked() {
     wakeSession = false
@@ -166,7 +202,7 @@ import SwiftUI
   }
   @objc func sleeping() {
     wakeSession = live && continuous
-    sleepTime = now()
+    sleepTime = Date()
     halt()
   }
   @objc func waking() {
@@ -178,7 +214,10 @@ import SwiftUI
       guard version == session else { return }
       diagnose()
       if !ready { load() }
-      if resume && now() - sleepTime < prefs.double(forKey: "timeout") && !devices.isEmpty {
+      if resume
+        && (0..<prefs.double(forKey: "timeout")).contains(Date().timeIntervalSince(sleepTime))
+        && !devices.isEmpty
+      {
         begin(true)
       }
     }
@@ -322,7 +361,7 @@ import SwiftUI
   func add(_ k: String, _ value: String) {
     let key = Parser.clean(k)
     guard !key.isEmpty, key.count <= 60, Parser.interrupt(key) == nil, key != "confirm action",
-      !Parser.plan(Parser.clean(value)).isEmpty
+      !Parser.aliasPlan(Parser.clean(value)).isEmpty
     else { return }
     aliases[key] = value
     prefs.set(aliases, forKey: "aliases")
@@ -331,12 +370,20 @@ import SwiftUI
     aliases.removeValue(forKey: k)
     prefs.set(aliases, forKey: "aliases")
   }
+  func spell(_ phrase: String, as written: String?) {
+    guard Parser.validSpelling(phrase) else { return }
+    if let written, !Parser.validSpelling(written) { return }
+    spellings[phrase.lowercased()] = written
+    prefs.set(spellings, forKey: "spellings")
+  }
   @objc func toggleSession() {
     if live { halt() } else { begin(true) }
   }
   func begin(_ conversation: Bool) {
-    guard hotkeysReady else {
-      show("Shortcut conflict", "Check settings")
+    guard keys.registered(0), conversation || keys.registered(1) else {
+      show(
+        "Shortcut conflict",
+        keys.registered(0) ? "Change your talk shortcut" : "Emergency stop unavailable")
       return
     }
     if live {
@@ -390,6 +437,10 @@ import SwiftUI
     let adaptive = prefs.bool(forKey: "adaptive")
     let threshold = Float(prefs.double(forKey: "threshold"))
     micStart = now()
+    inputDelay = 0
+    micLag = 0
+    speechEnded = 0
+    source.begin(front)
     firstFrame = false
     micStatus = "Starting microphone…"
     lastFinal = ""
@@ -419,12 +470,14 @@ import SwiftUI
             let previousVoice = decoder.voice
             let final = try await decoder.feed(pcm)
             if previousVoice == 0 && decoder.voice > 0 { await self?.newSpeech(version) }
+            let tailMs = Double(buffer.count) / 16
+            let endTime = frame.arrival - (frame.lag + tailMs + decoder.lastPause) / 1000
             if decoder.text != previous || now() - lastMeter > 0.09 || final != nil {
               lastMeter = now()
               previous = decoder.text
               await self?.receive(
                 version, decoder.text, Double(decoder.level), final, frame.lag, decoder.lastPause,
-                decoder.lastFlush, final != nil ? decoder.repairSamples : [])
+                decoder.lastFlush, final != nil ? decoder.repairSamples : [], endTime)
               if final != nil { decoder.repairSamples = [] }
             }
           }
@@ -432,7 +485,7 @@ import SwiftUI
         if !buffer.isEmpty && !conversation { _ = try await decoder.feed(buffer) }
         try Task.checkCancellation()
         let result = conversation ? "" : try await decoder.finalize()
-        await self?.finished(version, result, nil, decoder.repairSamples)
+        await self?.finished(version, result, nil, decoder.repairSamples, decoder.lastFlush)
       } catch {
         if !Task.isCancelled { await self?.finished(version, "", error.localizedDescription) }
       }
@@ -455,25 +508,30 @@ import SwiftUI
     guard version == session else { return }
     gpuCorrection?.cancel()
     gpuCorrection = nil
+    source.begin(front)
     heard = ""
+    if practice { lastFinal = "" }
   }
   func receive(
     _ version: Int, _ partial: String, _ amplitude: Double, _ final: String?, _ lag: Double,
-    _ pause: Double, _ flush: Double, _ pcm: [Float]
+    _ pause: Double, _ flush: Double, _ pcm: [Float], _ endTime: Double
   ) {
     guard version == session else { return }
     lastMic = now()
     level = amplitude
     if !firstFrame {
       firstFrame = true
-      micStatus = String(format: "Input ready in %.0f ms", (now() - micStart) * 1000)
+      inputDelay = (now() - micStart) * 1000
+      micStatus = String(format: "Input ready in %.0f ms", inputDelay)
     }
+    micLag = max(0, min(300, lag))
     if now() - lastMeter > 0.3 {
       lastMeter = now()
       micStatus = String(
         format: "%.0f dB  ·  capture %.0f ms", 20 * log10(max(level, 0.000001)), lag)
     }
     if final != nil {
+      speechEnded = endTime
       recognizerTiming = String(format: "%.0f ms pause  ·  %.0f ms recognition", pause, flush)
     }
     if let final {
@@ -486,14 +544,15 @@ import SwiftUI
     } else if !partial.isEmpty && heard != partial {
       heard = partial
       lastSpeech = now()
-      if !practice, let signal = Parser.interrupt(Parser.clean(partial)) {
+      if !practice, let signal = Parser.earlyInterrupt(partial, active: engine.automation) {
+        if suppressFinal && signal == .stop { return }
         suppressFinal = true
         if signal == .pause {
           halt()
           return
         }
         engine.accept("stop", aliases: [:])
-      } else if !practice {
+      } else if !practice && !suppressFinal && source.accepts(front, text: partial) {
         engine.partial(partial)
       }
     }
@@ -511,15 +570,29 @@ import SwiftUI
   func route(_ text: String) {
     let raw = Parser.corrected(
       text,
-      numbered: !engine.grid.isEmpty || !engine.choices.isEmpty || practice && practiceStep == 1,
+      numbered: !engine.grid.isEmpty || !engine.choices.isEmpty || expectingNumber,
       moving: engine.motor.active, french: prefs.bool(forKey: "french"))
+    if continuous && speechEnded > 0 {
+      let elapsed = (now() - speechEnded) * 1000
+      if (0...5000).contains(elapsed) {
+        recognizerTiming += String(format: "  ·  %.0f ms to plan", elapsed)
+      }
+    }
     heard = text
     lastFinal = text
     lastSpeech = now()
     if practice {
       let command = Parser.parse(raw, aliases: aliases)
-      let steps: [[Action]] = [[.show(.grid)], [.number(6, .single)], [.stop]]
-      if practiceStep < steps.count && command == steps[practiceStep] { practiceStep += 1 }
+      if practiceStep < exercises.count && command != [.pause] {
+        let prompt = exercises[practiceStep]
+        if command == Parser.parse(prompt) {
+          practiceStep += 1
+          coaching = "Matched “" + prompt + "”"
+        } else {
+          missed += 1
+          coaching = "Try “" + prompt + "” again or save a correction."
+        }
+      }
       if command == [.pause] {
         halt()
         return
@@ -529,10 +602,16 @@ import SwiftUI
         prefs.bool(forKey: "transcript") ? text : "Recognized")
       return
     }
+    guard source.accepts(front, text: raw) else {
+      show("App changed", "Repeat the command")
+      return
+    }
     show("Acting", prefs.bool(forKey: "transcript") ? raw : "")
     engine.accept(raw, aliases: aliases)
   }
-  func finished(_ version: Int, _ final: String, _ failure: String?, _ pcm: [Float] = []) {
+  func finished(
+    _ version: Int, _ final: String, _ failure: String?, _ pcm: [Float] = [], _ flush: Double = 0
+  ) {
     guard version == session else { return }
     mic?.stop()
     mic = nil
@@ -540,6 +619,10 @@ import SwiftUI
     timeout?.invalidate()
     live = false
     icon()
+    if !continuous && firstFrame {
+      recognizerTiming = String(
+        format: "%.0f ms mic startup  ·  %.0f ms recognition", inputDelay, flush)
+    }
     if let failure {
       micStatus = failure
       engine.cancel()
@@ -557,7 +640,8 @@ import SwiftUI
   }
   func release() {
     guard live else { return }
-    mic?.stop(tail: 0.105)
+    // Give Bluetooth packets already in flight a chance to arrive before flushing.
+    mic?.stop(tail: max(0.105, (micLag + 45) / 1000))
     timeout?.invalidate()
     show("Finishing", "")
   }

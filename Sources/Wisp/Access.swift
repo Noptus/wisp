@@ -237,13 +237,15 @@ actor Index {
   private var saved = [Target]()
   private var updated = 0.0
   private var frame = CGRect.zero
+  private var window: AXUIElement?
   func clear() {
     saved = []
+    window = nil
     updated = 0
   }
   func list(_ id: pid_t, refresh: Bool = false) throws -> [Target] {
     guard AX.allowed(id), let w = AX.window(id), let bounds = AX.rect(w) else { return [] }
-    if !refresh, id == pid, frame == bounds, now() - updated < 1.6 { return saved }
+    if !refresh, id == pid, window == w, frame == bounds, now() - updated < 1.6 { return saved }
     let start = now()
     var results = [Target]()
     var queue: [(AXUIElement, Int?)] = [(w, nil)]
@@ -287,6 +289,7 @@ actor Index {
     pid = id
     saved = results
     frame = bounds
+    window = w
     updated = now()
     return results
   }

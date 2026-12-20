@@ -25,7 +25,7 @@ struct SceneKey: Hashable {
 struct Context {
   var recent = [Bookmark]()
   var alternatives = [Bookmark]()
-  var navigation = [[Bookmark]]()
+  var navigation = [(Bookmark, [Bookmark])]()
   var movement: Action?
   var previous: Action?
   var speed = 1.0
@@ -35,14 +35,18 @@ struct Context {
     recent = Array((recent + [Bookmark(item)]).suffix(6))
     alternatives = Array(ordered.prefix(64)).map(Bookmark.init)
     if item.role == "AXLink" {
-      navigation.append(alternatives)
+      navigation.append((Bookmark(item), alternatives))
       navigation = Array(navigation.suffix(4))
     }
   }
   mutating func back() {
-    if let options = navigation.popLast() { alternatives = options }
+    if let (target, options) = navigation.popLast() {
+      recent = Array((recent + [target]).suffix(6))
+      alternatives = options
+    }
   }
   func resolve(_ phrase: String, in list: [Target]) -> [Target] {
+    if phrase == "further" { return [] }
     let options = alternatives.flatMap { $0.reacquire(list).prefix(1) }
     switch phrase {
     case "first one": return Array(alternatives.prefix(1)).flatMap { $0.reacquire(list) }
@@ -51,10 +55,10 @@ struct Context {
       return recent.last?.reacquire(list) ?? []
     default: break
     }
-    guard let origin = recent.last else { return options }
+    guard let origin = recent.last else { return [] }
     let found = origin.reacquire(list)
     if found.count > 1 { return found }
-    guard let t = found.first else { return options }
+    guard let t = found.first else { return [] }
     if phrase == "other one" {
       let others = options.filter { $0.rect != t.rect }
       if !others.isEmpty { return others }

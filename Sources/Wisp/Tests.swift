@@ -116,6 +116,19 @@ enum Tests {
     let moved = fixture("Second page", 120, 80)
     try verify(
       context.resolve("it", in: [a, moved]).first?.rect == moved.rect, "reacquire after layout")
+    try verify(
+      context.resolve("further", in: [a, b, c]).isEmpty, "movement never selects a neighbor")
+    try verify(context.resolve("other one", in: [a, c]).isEmpty, "missing reference")
+    try verify(
+      Action.scroll(1, false).needsScene && Action.key(.zoomIn).needsScene,
+      "attach movement to scene")
+    var origin = SpeechSource()
+    origin.begin(11)
+    try verify(origin.accepts(11, text: "click") && !origin.accepts(12, text: "click"), "origin")
+    origin.changed()
+    try verify(
+      !origin.accepts(11, text: "confirm action"), "reject stale confirmation after switching back")
+    try verify(origin.accepts(12, text: "stop"), "stop across activation")
     try verify(memory.restore(key, time: 160).recent.isEmpty, "expiry")
     try verify(
       !Approval(pid: 1, operation: .teach("", ""), expires: now() - 1).valid(1), "expired approval")
@@ -123,6 +136,18 @@ enum Tests {
     try verify(
       Parser.parse("scroll to the comments") == [.comments] && AX.isComments("1,237 Comments"),
       "bounded comments")
+    let query = "Search for Café whisper mouse."
+    try verify(
+      Parser.preservingText(
+        Parser.parse(query), original: query, spellings: ["whisper mouse": "WhisperMouse"]) == [
+          .type("Café WhisperMouse", true)
+        ], "typed spelling and accents")
+    try verify(
+      Parser.parse("type coffee and then click") == [.type("coffee and then click", false)],
+      "dictation is literal")
+    try verify(!Parser.validSpelling("code 123456"), "reject sensitive spelling")
+    try verify(
+      Parser.parse("stow", aliases: ["stow": "stop"]) == [.stop], "learn a stop correction")
     try verify(Parser.parse("stop", aliases: ["stop": "click"]) == [.stop], "reserved interrupts")
     try verify(
       Parser.parse("hey", aliases: ["hey": "confirm action"]).isEmpty, "no confirmation via alias")
@@ -139,6 +164,13 @@ enum Tests {
       try verify(
         !SecondPass.safeRepair(text, grid: false, moving: false), "restrict secondary transcripts")
     }
+    try verify(
+      Parser.earlyInterrupt("cancel", active: false) == nil
+        && Parser.earlyInterrupt("cancel", active: true) == .stop, "early stop when active")
+    try verify(
+      !SecondPass.needsRepair(
+        "Cancel the order.", corrected: "cancel the order", aliases: [:], pcm: [0.1]),
+      "do not shorten background dialogue")
     try verify(SecondPass.safeRepair("stop", grid: false, moving: true), "GPU stop")
     try verify(SecondPass.safeRepair("seven", grid: true, moving: false), "GPU grid digit")
     try verify(

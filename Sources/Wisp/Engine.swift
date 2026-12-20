@@ -38,6 +38,7 @@ struct Approval {
   private var preview: Task<Void, Never>?
   var serial = 0
   var running = false
+  private var launching: Int?
   var busyVision = false
   var visionExpiry: Task<Void, Never>?
   var snap: Target?
@@ -76,11 +77,6 @@ struct Approval {
     if scene != key { storeScene() }
     scene = key
     context = memory.restore(key)
-    if key != nil && context.recent.isEmpty && context.movement == nil && movement != nil {
-      context.movement = movement
-      context.previous = last
-      context.speed = motor.scale
-    }
     movement = context.movement
     last = context.previous
     motor.scale = context.speed
@@ -92,7 +88,9 @@ struct Approval {
   }
   func changedApp(_ app: NSRunningApplication?) {
     if owner != front {
-      if motor.active { motor.stop() }
+      // Only a deliberate app launch can carry a plan across activation. launch() checks
+      // the returned process before continuing, even if another app momentarily came forward.
+      if launching != serial { cancel() } else { motor.stop() }
       storeScene()
       scene = nil
       context = Context()
@@ -161,7 +159,9 @@ struct Approval {
       if !Task.isCancelled { self?.forget() }
     }
     let start = now()
-    let plan = Parser.parse(transcript, aliases: aliases)
+    let plan = Parser.preservingText(
+      Parser.parse(transcript, aliases: aliases), original: transcript,
+      spellings: defaults.dictionary(forKey: "spellings") as? [String: String] ?? [:])
     preview?.cancel()
     guard !plan.isEmpty else {
       if pending != nil { resetSelection() }
@@ -170,6 +170,12 @@ struct Approval {
     }
     if plan == [.pause] {
       pause()
+      return
+    }
+    if motor.active, case .relative(let phrase, _) = plan.first, phrase != "further" {
+      // Misheard landing words must not turn a moving pointer into a relative click.
+      cancel()
+      notify("Stopped", "Repeat the selection")
       return
     }
     if plan == [.stop] {
@@ -191,12 +197,12 @@ struct Approval {
       notify("Accessibility needed", "Open WhisperMouse settings")
       return
     }
+    if plan != [.confirm] && pending != nil { resetSelection() }
     if case .speed(let f) = plan.first, plan.count == 1, motor.active {
       motor.scale = min(4, max(0.1, motor.scale * f))
       notify("Speed", "\(Int(motor.scale*100))%")
       return
     }
-    if plan != [.confirm] && pending != nil { resetSelection() }
     serial += 1
     let current = serial
     work?.cancel()
@@ -264,7 +270,7 @@ struct Approval {
         guard await background({ AX.window(pid) }) == window, front == pid, !Task.isCancelled else {
           throw Fault("Window changed")
         }
-        Motor.key(.close, pid: pid)
+        guard Motor.key(.close, pid: pid) else { throw Fault("Shortcut unavailable") }
       case .teach(let name, let value):
         saveAlias(name, value)
         notify("Learned", name)
@@ -307,6 +313,7 @@ struct Approval {
       motor.begin(x, y, 0, small)
       movement = .motion(x, y, false)
     case .comments:
+      motor.stop()
       resetSelection()
       let version = serial
       let deadline = now() + 9
@@ -346,6 +353,7 @@ struct Approval {
         throw Fault("Protected field")
       }
       if key == .close {
+        guard browser(pid) else { throw Fault("Use a browser for this command") }
         guard let w = await background({ AX.window(pid) }), !Task.isCancelled else {
           throw Fault("No window")
         }
@@ -357,7 +365,7 @@ struct Approval {
           throw Fault("Use a browser for this command")
         }
         if key == .back { context.back() }
-        Motor.key(key, pid: pid)
+        guard Motor.key(key, pid: pid) else { throw Fault("Shortcut unavailable") }
       }
       await index.clear()
     case .window(let side):
@@ -369,6 +377,9 @@ struct Approval {
     case .launch(let name):
       motor.stop()
       resetSelection()
+      let version = serial
+      launching = version
+      defer { if launching == version { launching = nil } }
       try await launch(name)
     case .website(let host):
       motor.stop()
@@ -412,6 +423,7 @@ struct Approval {
         try await hit(item, item.rect.center, gesture)
       }
     case .click(let g):
+      candidates = []
       let p = grid.last?.center ?? pointer
       motor.stop()
       resetSelection()
@@ -424,7 +436,8 @@ struct Approval {
       resetSelection()
       try await find(q, g, pid)
     case .relative(let q, let g):
-      if q == "further", let movement {
+      if q == "further" {
+        guard let movement else { throw Fault("No movement yet") }
         switch movement {
         case .motion(let x, let y, _): try await execute(.motion(x, y, true))
         case .scroll(let d, _): try await execute(.scroll(d, true))
@@ -613,8 +626,16 @@ struct Approval {
   }
   func launch(_ name: String) async throws {
     if ["downloads", "desktop", "documents"].contains(name) {
-      NSWorkspace.shared.open(
-        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(name.capitalized))
+      let path = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(
+        name.capitalized)
+      guard NSWorkspace.shared.open(path) else { throw Fault("Folder unavailable") }
+      for _ in 0..<20
+      where NSWorkspace.shared.frontmostApplication?.bundleIdentifier != "com.apple.finder" {
+        try await Task.sleep(nanoseconds: 50_000_000)
+      }
+      guard NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.finder" else {
+        throw Fault("Finder did not come forward")
+      }
       return
     }
     let app =
@@ -669,8 +690,8 @@ extension Action {
   }
   var needsScene: Bool {
     switch self {
-    case .target, .relative, .number, .confirm, .click, .key(.back), .key(.forward), .show, .type,
-      .learn, .key(.close), .resume, .repeatLast:
+    case .target, .relative, .number, .confirm, .click, .key, .show, .type,
+      .learn, .motion, .scroll, .comments, .resume, .repeatLast, .window, .precision, .speed:
       return true
     default: return false
     }

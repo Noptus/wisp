@@ -9,6 +9,7 @@ mkdir -p .bench
 Benchmarks/playground/test.sh | tee .bench/playground.log
 for speaker in Samantha Daniel; do python3 scripts/synthesize.py "$speaker"; done
 python3 scripts/stress.py
+python3 scripts/voices.py
 run_batch() {
     local out=".bench/$1.log"
     shift
@@ -18,7 +19,12 @@ run_batch() {
     grep 'maximum resident' "$out.time"
 }
 TDT=1 run_batch adaptive .bench/Samantha/*.wav .bench/Daniel/*.wav
+TDT=1 run_batch voices .bench/voices/*/*.wav
+TDT=1 PTT=1 run_batch release .bench/voices/*/*.wav
 for set in quiet pauses Thomas; do TDT=1 run_batch "$set" ".bench/$set/"*.wav; done
+if [[ -x "$HOME/Library/Application Support/WhisperMouse/speech/bin/python" ]]; then
+    COMBINED=1 TDT=1 run_batch combined .bench/voices/*/*.wav .bench/{quiet,Thomas,pauses}/*.wav
+fi
 if [[ "${1:-}" == --compare ]]; then
     TDT=0 FIXED=1 run_batch realtime .bench/Samantha/*.wav
     TDT=1 FIXED=1 run_batch fixed .bench/Samantha/*.wav .bench/Daniel/*.wav

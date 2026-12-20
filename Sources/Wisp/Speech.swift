@@ -305,3 +305,18 @@ final class StreamDecoder {
     return result
   }
 }
+
+/// An utterance belongs to the foreground app that received its first audible frame.
+/// An away-and-back transition is a change too. Interrupts are always available.
+struct SpeechSource {
+  private var pid: pid_t = -1
+  private var interrupted = false
+  mutating func begin(_ current: pid_t) {
+    pid = current
+    interrupted = false
+  }
+  mutating func changed() { interrupted = true }
+  func accepts(_ current: pid_t, text: String) -> Bool {
+    (!interrupted && pid == current) || Parser.interrupt(Parser.clean(text)) != nil
+  }
+}

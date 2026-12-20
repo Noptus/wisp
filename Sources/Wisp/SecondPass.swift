@@ -20,6 +20,18 @@ final class SecondPass: @unchecked Sendable {
     let data = try await worker.request(JSONEncoder().encode(request))
     return try JSONDecoder().decode(Reply.self, from: data).text
   }
+  static func needsRepair(_ raw: String, corrected: String, aliases: [String: String], pcm: [Float])
+    -> Bool
+  {
+    let words = Parser.clean(raw).split(separator: " ")
+    if words.count > 4
+      || (words.count > 1 && ["cancel", "stop", "never", "freeze"].contains(words[0]))
+    {
+      return false
+    }
+    return !pcm.isEmpty && Parser.parse(corrected, aliases: aliases).isEmpty
+      && !Parser.sensitive(raw)
+  }
   static func safeRepair(_ s: String, grid: Bool, moving: Bool) -> Bool {
     let actions = Parser.parse(s)
     guard actions.count == 1, let step = actions.first else { return false }
@@ -109,12 +121,16 @@ extension App {
   func resolveSpeech(_ text: String, pcm: [Float]) {
     gpuCorrection?.cancel()
     gpuCorrection = nil
+    guard practice || source.accepts(front, text: text) else {
+      show("App changed", "Repeat the command")
+      return
+    }
     let numbered =
-      !engine.grid.isEmpty || !engine.choices.isEmpty || (practice && practiceStep == 1)
+      !engine.grid.isEmpty || !engine.choices.isEmpty || expectingNumber
     let clean = Parser.corrected(
       text, numbered: numbered, moving: engine.motor.active, french: prefs.bool(forKey: "french"))
-    guard gpuReady, !pcm.isEmpty, Parser.parse(clean, aliases: aliases).isEmpty,
-      !Parser.sensitive(text), engine.pending == nil
+    guard gpuReady, engine.pending == nil,
+      SecondPass.needsRepair(text, corrected: clean, aliases: aliases, pcm: pcm)
     else {
       if !text.isEmpty { route(text) } else if !live { show("Ready", "No speech detected") }
       return
@@ -141,17 +157,19 @@ extension App {
           french: prefs.bool(forKey: "french"))
         let safe = SecondPass.safeRepair(
           candidate, grid: !engine.grid.isEmpty, moving: engine.motor.active)
-        if (safe && (engine.motor.active || pointerAtStart.distance(pointer) < 3))
-          || (practice && !Parser.parse(candidate, aliases: aliases).isEmpty)
-        {
+        if safe && (engine.motor.active || pointerAtStart.distance(pointer) < 3) {
           // A second pass cannot learn an alias, confirm a request, type or activate a control.
-          if !practice && aliases[Parser.clean(candidate)] != nil {
+          if aliases[Parser.clean(candidate)] != nil {
             route(text)
             return
           }
           route(candidate)
         } else {
           route(text)
+          if practice, !Parser.parse(candidate).isEmpty, prefs.bool(forKey: "transcript") {
+            coaching =
+              "GPU heard “" + String(candidate.prefix(30)) + "”. Save a correction if that’s right."
+          }
         }
       } catch {
         if !Task.isCancelled && version == session {

@@ -103,6 +103,11 @@ struct Parser {
     default: return nil
     }
   }
+  static func earlyInterrupt(_ partial: String, active: Bool) -> Action? {
+    guard let signal = interrupt(clean(partial)) else { return nil }
+    // Never cut off background dialogue like “cancel the order” when there is no work to stop.
+    return active || signal == .pause ? signal : nil
+  }
   static func corrected(_ raw: String, numbered: Bool, moving: Bool, french: Bool) -> String {
     let s = clean(raw)
     if french, let localized = translations[s] { return localized }
@@ -145,19 +150,27 @@ struct Parser {
       for i in 1...min(5, max(1, words.count)) where i < words.count {
         let key = words.prefix(i).joined(separator: " ")
         let value = words.dropFirst(i).joined(separator: " ")
-        if value == "open this application" || !plan(value).isEmpty {
+        if value == "open this application" || !aliasPlan(value).isEmpty {
           guard key != "confirm action", interrupt(key) == nil else { return [] }
           return [.learn(key, value)]
         }
       }
       return []
     }
-    if let alias = aliases[s] { s = clean(alias) }
+    if let alias = aliases[s] { return aliasPlan(clean(alias)) }
     if s == "showgrid" { s = "show grid" }
     if s == "showlinks" { s = "show links" }
     return plan(s)
   }
+  static func aliasPlan(_ s: String) -> [Action] {
+    if let signal = interrupt(s) { return [signal] }
+    return plan(s)
+  }
   static func plan(_ s: String) -> [Action] {
+    // Words after a dictation prefix are always data, including “and then click”.
+    if ["type ", "enter text ", "search for "].contains(where: s.hasPrefix) {
+      return one(s).map { [$0] } ?? []
+    }
     var actions = [Action]()
     let pieces = s.components(separatedBy: " and then ").flatMap {
       $0.hasPrefix("type ") || $0.hasPrefix("search for ")
@@ -274,6 +287,47 @@ struct Parser {
     }
     guard explicit, !q.isEmpty, q.count < 96, !sensitive(q) else { return nil }
     return .target(q, g)
+  }
+  static func validSpelling(_ text: String) -> Bool {
+    !sensitive(text) && !clean(text).isEmpty
+      && text.range(of: #"^[\p{L}\p{M}\d .+'’_-]{1,60}$"#, options: .regularExpression) != nil
+  }
+  /// Spelling corrections apply after the grammar has selected one text action.
+  /// Substitutions never go back to the command parser.
+  static func preservingText(_ plan: [Action], original: String, spellings: [String: String])
+    -> [Action]
+  {
+    guard plan.count == 1, case .type(let normalized, let submit) = plan[0] else { return plan }
+    var text = normalized
+    let raw = original.trimmingCharacters(in: .whitespacesAndNewlines)
+    let prefixes = submit ? ["search for "] : ["type ", "enter text "]
+    if let prefix = prefixes.first(where: { raw.lowercased().hasPrefix($0) }) {
+      var body = String(raw.dropFirst(prefix.count))
+      if body.hasSuffix(".") { body.removeLast() }
+      if clean(body) == normalized { text = body }
+    }
+    let entries = spellings.filter { validSpelling($0.key) && validSpelling($0.value) }
+    if !entries.isEmpty {
+      let alternatives = entries.keys.sorted { $0.count > $1.count }
+        .map(NSRegularExpression.escapedPattern).joined(separator: "|")
+      if let words = try? NSRegularExpression(
+        pattern: #"\b(?:"# + alternatives + #")\b"#, options: .caseInsensitive)
+      {
+        let copy = NSMutableString(string: text)
+        for match in words.matches(in: text, range: NSRange(location: 0, length: copy.length))
+          .reversed()
+        {
+          if let value = entries[copy.substring(with: match.range).lowercased()] {
+            copy.replaceCharacters(in: match.range, with: value)
+          }
+        }
+        text = copy as String
+      }
+    }
+    guard text.count <= 500, !sensitive(text),
+      !text.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains)
+    else { return [] }
+    return [.type(text, submit)]
   }
   static func sensitive(_ text: String) -> Bool {
     let s = clean(text)
