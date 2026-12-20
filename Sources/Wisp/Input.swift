@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import IOKit.hidsystem
 
 let stamp: Int64 = 0x5749_5350
 var pointer: CGPoint { CGEvent(source: nil)?.location ?? .zero }
@@ -31,6 +32,28 @@ extension CGEvent {
   func send(_ pid: pid_t? = nil) {
     setIntegerValueField(.eventSourceUserData, value: stamp)
     if let pid { postToPid(pid) } else { post(tap: .cghidEventTap) }
+  }
+}
+
+/// Ask AppKit to translate key positions with the current input source. Command can select
+/// a different layout, for example on Dvorak – QWERTY Command. Never guess a US letter.
+private enum KeyboardLayout {
+  static func code(_ character: String, modifiers: NSEvent.ModifierFlags = []) -> CGKeyCode? {
+    // Limit the search to typing keys. A matching keypad '+' has different shortcut semantics.
+    let keys = Array(0...kVK_ANSI_Grave) + [kVK_JIS_Yen, kVK_JIS_Underscore]
+    for key in keys {
+      let code = CGKeyCode(key)
+      // The event only supplies a virtual key for translation. It is never posted.
+      let probe = NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: [],
+        timestamp: 0, windowNumber: 0, context: nil, characters: "",
+        charactersIgnoringModifiers: "",
+        isARepeat: false, keyCode: code)
+      if probe?.characters(byApplyingModifiers: modifiers)?.lowercased() == character {
+        return code
+      }
+    }
+    return nil
   }
 }
 
@@ -154,11 +177,14 @@ final class Motor {
         wheel3: 0)?.send()
     }
   }
-  static func stroke(_ code: CGKeyCode, _ flags: CGEventFlags, _ pid: pid_t, text: String? = nil) {
+  @discardableResult
+  static func stroke(_ code: CGKeyCode, _ flags: CGEventFlags, _ pid: pid_t, text: String? = nil)
+    -> Bool
+  {
     guard front == pid,
       let down = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true),
       let up = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: false)
-    else { return }
+    else { return false }
     for e in [down, up] {
       e.flags = flags
       if let text {
@@ -168,71 +194,146 @@ final class Motor {
     }
     down.send(pid)
     up.send(pid)
+    return true
   }
-  static func key(_ key: Key, pid: pid_t) {
-    let cmd = CGEventFlags.maskCommand
-    let map: [Key: (Int, CGEventFlags)] = [
-      .back: (33, cmd), .forward: (30, cmd), .next: (48, .maskControl),
-      .previous: (48, [.maskControl, .maskShift]), .newTab: (17, cmd), .close: (13, cmd),
-      .refresh: (15, cmd), .zoomIn: (24, cmd), .zoomOut: (27, cmd),
-      .fullscreen: (3, [cmd, .maskControl]), .skip: (124, []), .rewind: (123, []), .info: (34, cmd),
-      .selectAll: (0, cmd), .copy: (8, cmd), .address: (37, cmd), .find: (3, cmd), .top: (126, cmd),
-      .bottom: (125, cmd),
-    ]
-    if let (k, f) = map[key] {
-      stroke(CGKeyCode(k), f, pid)
-    } else if [.louder, .quieter, .play].contains(key) {
-      let k = key == .play ? 16 : key == .louder ? 0 : 1
-      for state in [0xa00, 0xb00] {
-        NSEvent.otherEvent(
-          with: .systemDefined, location: .zero,
-          modifierFlags: NSEvent.ModifierFlags(rawValue: UInt(state)), timestamp: 0,
-          windowNumber: 0, context: nil, subtype: 8, data1: (k << 16) | state, data2: -1)?.cgEvent?
-          .send()
+
+  @discardableResult
+  static func key(_ key: Key, pid: pid_t) -> Bool {
+    switch key {
+    case .back: return stroke(CGKeyCode(kVK_LeftArrow), .maskCommand, pid)
+    case .forward: return stroke(CGKeyCode(kVK_RightArrow), .maskCommand, pid)
+    case .next: return stroke(CGKeyCode(kVK_Tab), .maskControl, pid)
+    case .previous: return stroke(CGKeyCode(kVK_Tab), [.maskControl, .maskShift], pid)
+    case .skip: return stroke(CGKeyCode(kVK_RightArrow), [], pid)
+    case .rewind: return stroke(CGKeyCode(kVK_LeftArrow), [], pid)
+    case .top: return stroke(CGKeyCode(kVK_UpArrow), .maskCommand, pid)
+    case .bottom: return stroke(CGKeyCode(kVK_DownArrow), .maskCommand, pid)
+    case .play: return media(NX_KEYTYPE_PLAY, pid: pid)
+    case .louder: return media(NX_KEYTYPE_SOUND_UP, pid: pid)
+    case .quieter: return media(NX_KEYTYPE_SOUND_DOWN, pid: pid)
+    case .zoomIn, .zoomOut:
+      let symbol = key == .zoomIn ? "+" : "-"
+      if let code = KeyboardLayout.code(symbol, modifiers: .command) {
+        return stroke(code, .maskCommand, pid)
       }
+      if let code = KeyboardLayout.code(symbol, modifiers: [.command, .shift]) {
+        return stroke(code, [.maskCommand, .maskShift], pid)
+      }
+      return false
+    default:
+      let letters: [Key: String] = [
+        .newTab: "t", .close: "w", .refresh: "r", .fullscreen: "f", .info: "i", .selectAll: "a",
+        .copy: "c", .address: "l", .find: "f",
+      ]
+      guard let letter = letters[key], let code = KeyboardLayout.code(letter, modifiers: .command)
+      else { return false }
+      return stroke(code, key == .fullscreen ? [.maskCommand, .maskControl] : .maskCommand, pid)
     }
+  }
+
+  private static func media(_ key: Int32, pid: pid_t) -> Bool {
+    func event(_ action: Int32) -> CGEvent? {
+      let state = Int(action) << 8
+      return NSEvent.otherEvent(
+        with: .systemDefined, location: .zero,
+        modifierFlags: NSEvent.ModifierFlags(rawValue: UInt(state)),
+        timestamp: GetCurrentEventTime(),
+        windowNumber: 0, context: nil, subtype: Int16(NX_SUBTYPE_AUX_CONTROL_BUTTONS),
+        data1: (Int(key) << 16) | state, data2: -1)?.cgEvent
+    }
+    guard front == pid, let down = event(NX_KEYDOWN), let up = event(NX_KEYUP) else { return false }
+    down.send()
+    up.send()
+    return true
   }
 }
 
 final class Hotkeys {
-  var handler: EventHandlerRef?
-  var refs = [EventHotKeyRef]()
-  var monitor: Any?, local: Any?
+  private var handler: EventHandlerRef?
+  private var registrations = [UInt32: (ref: EventHotKeyRef, code: CGKeyCode)]()
+  private var monitor: Any?, local: Any?
+  private var lastStart: TimeInterval = 0
+  private var held = Set<UInt32>()
   var press: ((UInt32, Bool) -> Void)?
   var takeover: (() -> Void)?
   static let choices = ["⌃⌥Space", "⌃⌥V", "⌃⌥M", "⌃⌥Z"]
+
+  func registered(_ id: UInt32) -> Bool { registrations[id] != nil }
+
+  private func handle(_ event: EventRef) -> OSStatus {
+    var id = EventHotKeyID()
+    guard
+      GetEventParameter(
+        event, EventParamName(kEventParamDirectObject),
+        EventParamType(typeEventHotKeyID), nil, MemoryLayout.size(ofValue: id), nil, &id) == noErr,
+      id.signature == OSType(stamp), registered(id.id)
+    else { return OSStatus(eventNotHandledErr) }
+    let down = GetEventKind(event) == UInt32(kEventHotKeyPressed)
+    if down {
+      // Prevent key repeat from toggling a conversation or restarting a cancelled hold.
+      if id.id != 0 {
+        guard held.insert(id.id).inserted else { return noErr }
+        lastStart = GetEventTime(event)
+      }
+    } else {
+      held.remove(id.id)
+    }
+    press?(id.id, down)
+    return noErr
+  }
+
   func install(_ index: Int) -> Bool {
-    refs.forEach { UnregisterEventHotKey($0) }
-    refs.removeAll()
+    for registration in registrations.values { UnregisterEventHotKey(registration.ref) }
+    registrations.removeAll()
+    held.removeAll()
     if handler == nil {
       var events = [UInt32(kEventHotKeyPressed), UInt32(kEventHotKeyReleased)].map {
         EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: $0)
       }
-      InstallEventHandler(
+      let status = InstallEventHandler(
         GetApplicationEventTarget(),
         { _, event, ptr in
           guard let event, let ptr else { return OSStatus(eventNotHandledErr) }
-          var id = EventHotKeyID()
-          GetEventParameter(
-            event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil,
-            MemoryLayout.size(ofValue: id), nil, &id)
-          Unmanaged<Hotkeys>.fromOpaque(ptr).takeUnretainedValue().press?(
-            id.id, GetEventKind(event) == UInt32(kEventHotKeyPressed))
-          return noErr
+          return Unmanaged<Hotkeys>.fromOpaque(ptr).takeUnretainedValue().handle(event)
         }, 2, &events, Unmanaged.passUnretained(self).toOpaque(), &handler)
+      guard status == noErr, handler != nil else { return false }
     }
-    for (i, key) in [53, [49, 9, 46, 6][max(0, min(3, index))], 8].enumerated() {
+    let keys: [CGKeyCode?] = [
+      CGKeyCode(kVK_Space), KeyboardLayout.code("v"), KeyboardLayout.code("m"),
+      KeyboardLayout.code("z"),
+    ]
+    let talk = keys[keys.indices.contains(index) ? index : 0]
+    let shortcuts: [CGKeyCode?] = [CGKeyCode(kVK_Escape), talk, KeyboardLayout.code("c")]
+    for (i, key) in shortcuts.enumerated() {
+      guard let code = key else { continue }
       var ref: EventHotKeyRef?
-      let id = EventHotKeyID(signature: 0x5749_5350, id: UInt32(i))
+      let id = EventHotKeyID(signature: OSType(stamp), id: UInt32(i))
       if RegisterEventHotKey(
-        UInt32(key), UInt32(controlKey | optionKey), id, GetApplicationEventTarget(), 0, &ref)
+        UInt32(code), UInt32(controlKey | optionKey), id, GetApplicationEventTarget(), 0, &ref)
         == noErr, let ref
       {
-        refs.append(ref)
+        registrations[id.id] = (ref, code)
       }
     }
-    return refs.count == 3 && handler != nil
+    return registrations.count == shortcuts.count
   }
+
+  private func inspect(_ event: NSEvent, global: Bool) {
+    // Both timestamps use seconds since startup. Ignore only queued pre-press events.
+    // A real movement or keystroke immediately after the press always wins.
+    if global && event.timestamp > 0 && event.timestamp < lastStart { return }
+    guard event.cgEvent?.getIntegerValueField(.eventSourceUserData) != stamp else { return }
+    if event.type == .keyDown,
+      event.modifierFlags.intersection([.command, .control, .option, .shift]) == [
+        .control, .option,
+      ],
+      registrations.values.contains(where: { $0.code == event.keyCode })
+    {
+      return
+    }
+    takeover?()
+  }
+
   func watch() {
     if let monitor { NSEvent.removeMonitor(monitor) }
     if let local { NSEvent.removeMonitor(local) }
@@ -240,19 +341,12 @@ final class Hotkeys {
       .keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown, .mouseMoved, .leftMouseDragged,
       .rightMouseDragged, .scrollWheel,
     ]
-    let inspect: (NSEvent) -> Void = { [weak self] event in
-      guard event.cgEvent?.getIntegerValueField(.eventSourceUserData) != stamp else { return }
-      if event.type == .keyDown && event.modifierFlags.contains([.control, .option])
-        && [53, 49, 9, 46, 6, 8].contains(Int(event.keyCode))
-      {
-        return
-      }
-      self?.takeover?()
+    monitor = NSEvent.addGlobalMonitorForEvents(matching: mask) { [weak self] event in
+      self?.inspect(event, global: true)
     }
-    monitor = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: inspect)
-    local = NSEvent.addLocalMonitorForEvents(matching: mask) { e in
-      inspect(e)
-      return e
+    local = NSEvent.addLocalMonitorForEvents(matching: mask) { [weak self] event in
+      self?.inspect(event, global: false)
+      return event
     }
   }
 }
