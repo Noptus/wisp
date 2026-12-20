@@ -69,7 +69,7 @@ if [[ -e "$dest" ]]; then
         echo "Another application occupies $dest" >&2
         exit 1
     fi
-    if pgrep -x WhisperMouse >/dev/null; then echo "Quit WhisperMouse before updating." >&2; exit 1; fi
+    if ps -A -o comm= | grep -Fx "$dest/Contents/MacOS/WhisperMouse" >/dev/null; then echo "Quit WhisperMouse before updating." >&2; exit 1; fi
     mode=update
     archive="$PWD/dist/Previous-$(date +%Y%m%d-%H%M%S)-${stage##*.}.zip"
     partial="$archive.part"
