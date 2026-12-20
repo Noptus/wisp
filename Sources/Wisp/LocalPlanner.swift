@@ -8,6 +8,20 @@ import Foundation
 final class LocalPlanner: @unchecked Sendable {
   private let mlx = LocalWorker(.planner)
   func cancel() { mlx.cancel() }
+  static var appleDescription: String {
+    #if canImport(FoundationModels)
+      if #available(macOS 26.0, *), SystemLanguageModel.default.isAvailable {
+        #if compiler(>=6.4)
+          if #available(macOS 27.0, *) {
+            let model = SystemLanguageModel.default
+            return "\(model.variant.displayName) · \(model.contextSize) tokens"
+          }
+        #endif
+        return "Apple on-device model"
+      }
+    #endif
+    return "Apple on-device model unavailable"
+  }
   static var appleReady: Bool {
     #if canImport(FoundationModels)
       if #available(macOS 26.0, *) { return SystemLanguageModel.default.isAvailable }

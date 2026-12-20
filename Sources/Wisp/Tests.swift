@@ -106,6 +106,7 @@ enum Tests {
     try BrowserLaunch.check()
     try TaskPlan.check()
     try ReviewedPlan.check()
+    try BrowserOracle.check()
     try TaskScore.check()
     try verify(try TaskExample.list(2).count == 100, "planner tasks")
     try Goal.check()

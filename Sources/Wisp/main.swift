@@ -2,7 +2,12 @@ import AppKit
 
 signal(SIGPIPE, SIG_IGN)
 let args = Array(CommandLine.arguments.dropFirst())
-if args.first == "--task-bench"
+if args.first == "--model-info" {
+  print(LocalPlanner.appleDescription)
+  print("Qwen3 1.7B · MLX", LocalPlanner.mlxReady ? "installed" : "unavailable")
+  exit(0)
+}
+if args.first == "--browser-test" || args.first == "--task-bench"
   || (Bundle.main.bundleIdentifier == "org.noptus.WispTasks"
     && !["--check", "--tasks", "--text"].contains(args.first ?? ""))
 {

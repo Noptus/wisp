@@ -118,6 +118,8 @@ enum BrowserReport {
       "**\(summary(rows))**", "",
       "Only a pass verifies the requested browser state. The score excludes skipped tasks and the reject and desktop categories.",
       "",
+      "Local searches use sample pages. Video checks end at the correct watch page without media playback. Full screen expands the web view within the window. Overlays use the page layout. This test excludes microphone input and macOS Accessibility actions.",
+      "",
       "## Outcomes", "",
       "| Status | All records | Browser tasks | Reject | Desktop |",
       "|---|---:|---:|---:|---:|",

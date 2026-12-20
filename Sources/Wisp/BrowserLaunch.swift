@@ -29,7 +29,7 @@ enum BrowserLaunch {
     "https://github.com/search": "q",
   ]
 
-  private static func approved(_ url: URL) -> Bool {
+  static func approved(_ url: URL) -> Bool {
     guard url.baseURL == nil, url.absoluteString.utf8.count <= 2048 else { return false }
     if homepages.contains(url.absoluteString) { return true }
     let base = String(url.absoluteString.prefix { $0 != "?" })

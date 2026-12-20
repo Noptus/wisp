@@ -357,14 +357,14 @@ import SwiftUI
     if prefs.bool(forKey: "monitor") { add(timing, nil) }
     add("50-command test…", #selector(openPracticeTest))
     add(
-      bench.active ? "Show browser task test…" : "Test 50 browser tasks…", #selector(openTaskBench))
+      bench.busy ? "Show browser task test…" : "Test 50 browser tasks…", #selector(openTaskBench))
     add("Settings…", #selector(settings))
     add("Quit WhisperMouse", #selector(quit))
   }
   @objc func quit() { NSApp.terminate(nil) }
   @objc func openTaskBench() {
     guard test == nil else { return }
-    if !bench.active { halt() }
+    if !bench.busy { halt() }
     bench.open(automatic: true)
   }
   @objc func openPracticeTest() {
@@ -446,7 +446,7 @@ import SwiftUI
     if live || engine.running || engine.motor.active { halt() } else { begin(true) }
   }
   func begin(_ conversation: Bool) {
-    guard !bench.active, test == nil else { return }
+    guard !bench.busy, test == nil else { return }
     guard keys.registered(0), conversation || keys.registered(1) else {
       show(
         "Shortcut conflict",

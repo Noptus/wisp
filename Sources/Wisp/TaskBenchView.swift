@@ -16,6 +16,14 @@ struct TaskBenchView: View {
           Text("WhisperMouse  ·  Local models").foregroundStyle(.secondary)
         }
         Spacer()
+        Button("Browser test", action: run.browserTest).controlSize(.large)
+          .disabled(
+            (run.active && run.comparing)
+              || (run.model == "apple" ? !run.appleReady : !run.mlxReady)
+          )
+          .help(
+            "Run selected tasks in a private WebKit window using local test pages. Replaces a single run."
+          )
         Button("Compare all", action: run.compareAll).controlSize(.large)
           .disabled(!run.canCompare)
           .help(
@@ -30,7 +38,7 @@ struct TaskBenchView: View {
             .controlSize(.large).disabled(!run.ready)
         }
       }
-      configuration.disabled(run.active)
+      configuration.disabled(run.active || run.browserRun != nil)
       progress
       Divider()
       if run.comparing && run.selectedID == nil {
@@ -62,7 +70,7 @@ struct TaskBenchView: View {
       HStack(spacing: 12) {
         Image(systemName: "lock.fill").foregroundStyle(.secondary).accessibilityHidden(true)
         Text(
-          "Only test phrases are used. Plans must match exactly. The test never uses the microphone, opens websites or controls the desktop."
+          "Only test phrases are used. Plans must match exactly. Planner tests only check text. Browser test uses isolated local pages. No microphone or desktop access."
         )
         .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         Spacer()
@@ -81,7 +89,7 @@ struct TaskBenchView: View {
         Picker("Model", selection: $run.model) {
           Text(run.appleReady ? "Apple" : "Apple (unavailable)").tag("apple")
           Text(run.mlxReady ? "Qwen3 1.7B · MLX" : "MLX (unavailable)").tag("mlx")
-        }.labelsHidden().pickerStyle(.menu)
+        }.labelsHidden().pickerStyle(.menu).help(LocalPlanner.appleDescription)
       }.frame(width: 205)
       VStack(alignment: .leading, spacing: 5) {
         Text("Prompt").fontWeight(.medium)

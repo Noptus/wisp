@@ -36,7 +36,8 @@ enum VideoResults {
 
   private static func videoID(_ url: URL) -> String? {
     guard let id = value(url, path: "/watch", key: "v", extras: ["pp", "si", "feature"]),
-      id.utf8.count == 11, id.utf8.allSatisfy({
+      id.utf8.count == 11,
+      id.utf8.allSatisfy({
         switch $0 {
         case 45, 48...57, 65...90, 95, 97...122: return true
         default: return false
@@ -72,11 +73,13 @@ enum VideoResults {
       !["ad", "ads", "sponsored", "advertisement", "shorts", "menu"].contains(
         label.prefix(while: \.isLetter).description)
     else { return false }
-    return !["more actions", "action menu", "watch later", "add to queue", "play all",
-      "show more", "save to playlist", "video options"].contains(label)
+    return ![
+      "more actions", "action menu", "watch later", "add to queue", "play all",
+      "show more", "save to playlist", "video options",
+    ].contains(label)
   }
 
-  private static func ranked(
+  static func ranked(
     _ list: [Target], page: URL, query: String, destination: (Target) -> URL?
   ) -> [Target] {
     guard verifiedPage(page, query: query) else { return [] }
@@ -99,12 +102,14 @@ enum VideoResults {
     let page = URL(string: root + "/results?search_query=rome+history")!
     let query = "rome history"
     let watch = root + "/watch?v="
-    let first = "Z9_-abcdefg", second = "x1234567890"
+    let first = "Z9_-abcdefg"
+    let second = "x1234567890"
     guard verifiedPage(page, query: query),
       verifiedPage(URL(string: root + "/results?search_query=C%2B%2B%20tips")!, query: "C++ tips"),
       !verifiedPage(page, query: "rome"),
       !verifiedPage(URL(string: page.absoluteString + "&search_query=other")!, query: query),
-      !verifiedPage(URL(string: root + ".example/results?search_query=rome+history")!, query: query),
+      !verifiedPage(
+        URL(string: root + ".example/results?search_query=rome+history")!, query: query),
       checkedVideo(URL(string: watch + first + "&pp=ygU=")!)
     else { throw Fault("YouTube search identity") }
     for text in [
@@ -135,8 +140,9 @@ enum VideoResults {
       default: return URL(string: watch + second)
       }
     }
-    guard ranked(items, page: page, query: query, destination: fixture).map(\.name)
-      == ["First result", "Second result"],
+    guard
+      ranked(items, page: page, query: query, destination: fixture).map(\.name)
+        == ["First result", "Second result"],
       ranked(items, page: page, query: "other", destination: fixture).isEmpty
     else { throw Fault("YouTube visible result ordering") }
   }

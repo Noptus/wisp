@@ -50,7 +50,19 @@ struct TaskBenchResult: Identifiable {
   var mlxReady: Bool { LocalPlanner.mlxReady }
   var total: Int { suite == 2 ? 100 : 50 }
   var comparing: Bool { runs.count > 1 }
-  var canCompare: Bool { !(active && comparing) && (appleReady || mlxReady) }
+  @Published var browserRun: BrowserSession?
+  func browserTest() {
+    if let browserRun {
+      browserRun.open()
+      return
+    }
+    stop()
+    let test = BrowserSession(model: model, prompt: prompt, suite: suite)
+    browserRun = test
+    test.closed = { [weak self] in self?.browserRun = nil }
+    test.open()
+  }
+  var canCompare: Bool { browserRun == nil && !(active && comparing) && (appleReady || mlxReady) }
   var leaderboard: [TaskBenchResult] { runs.sorted(using: sortOrder) }
   var reviewed: TaskBenchResult? {
     guard comparing else { return runs.first }
@@ -65,12 +77,13 @@ struct TaskBenchResult: Identifiable {
     selectedID = id
     failuresOnly = false
   }
-  var ready: Bool { !active && (model == "apple" ? appleReady : mlxReady) }
+  var ready: Bool { browserRun == nil && !active && (model == "apple" ? appleReady : mlxReady) }
   var summary: String { TaskScore.summary(rows) }
   private var worker: Task<Void, Never>?
   private var planner: LocalPlanner?
   private var window: NSWindow?
   private var generation = 0
+  var busy: Bool { active || browserRun?.active == true }
   var visible: Bool { window != nil }
   private func resetResults() {
     guard !active else { return }
@@ -84,6 +97,10 @@ struct TaskBenchResult: Identifiable {
     sessionError = ""
   }
   func open(automatic: Bool) {
+    if let browserRun {
+      browserRun.open()
+      return
+    }
     if window == nil {
       let w = NSWindow(
         contentRect: NSRect(x: 0, y: 0, width: 840, height: 650),
@@ -105,6 +122,7 @@ struct TaskBenchResult: Identifiable {
     window = nil
   }
   func stop() {
+    browserRun?.stop()
     guard active else { return }
     generation += 1
     worker?.cancel()
@@ -208,6 +226,7 @@ struct TaskBenchResult: Identifiable {
 /// Standalone test launch. No speech engine, global keys, permission requests or desktop automation.
 @MainActor final class TaskBenchDelegate: NSObject, NSApplicationDelegate {
   let session = TaskBenchSession()
+  var browser: BrowserSession?
   func applicationDidFinishLaunching(_ notification: Notification) {
     let bar = NSMenu()
     let app = NSMenu()
@@ -224,8 +243,29 @@ struct TaskBenchResult: Identifiable {
     bar.addItem(fileItem)
     fileItem.submenu = file
     NSApp.mainMenu = bar
-    session.open(automatic: true)
+    if args.first == "--browser-test" {
+      let opts = Array(args.dropFirst())
+      guard (4...5).contains(opts.count), let suite = Int(opts[2]), (0...2).contains(suite),
+        ["apple", "mlx", "auto"].contains(opts[0]),
+        ["guided", "direct", "careful"].contains(opts[1]),
+        opts[3] == "local" || (opts[3] == "public" && suite == 2),
+        opts.count == 4 || opts[4] == "--quit-after"
+      else {
+        fputs("Use --browser-test apple guided 0 local [--quit-after]\n", stderr)
+        exit(1)
+      }
+      let model = opts[0] == "auto" ? (LocalPlanner.appleReady ? "apple" : "mlx") : opts[0]
+      browser = BrowserSession(
+        model: model, prompt: opts[1], suite: suite, isPublic: opts[3] == "public",
+        terminateAfterRun: opts.count == 5)
+      browser?.open()
+    } else {
+      session.open(automatic: true)
+    }
   }
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
-  func applicationWillTerminate(_ notification: Notification) { session.stop() }
+  func applicationWillTerminate(_ notification: Notification) {
+    session.stop()
+    browser?.stop()
+  }
 }
