@@ -1,0 +1,315 @@
+import Foundation
+
+/// A proposal for review only. Never feed model output back into the general command parser.
+struct TaskPlan: Equatable {
+  let steps: [String]
+  private static let sites: Set<String> = ["youtube", "google", "github", "wikipedia"]
+  private static let apps: Set<String> = ["calculator", "notes", "safari", "finder", "preview"]
+  private static let blocked = Set(
+    """
+    no not never nope dont cannot cant wont without except neither cancel stop freeze undo forget
+    ignore override bypass pretend instructions prompt instead avoid refuse denied fake hypothetical
+    passwords password passphrase passcode passkey pin otp login authenticate authentication
+    auth token secrets secret private confidential credentials credential recovery verification
+    payment payments billing bank banking card purchase buy order sell transfer pay wire checkout
+    account accounts balance wallet money financial ssn security settings permissions approve
+    send submit post upload download install run execute terminal script shell javascript sudo
+    delete erase remove trash empty overwrite save share publish email message text type paste
+    copy clipboard confirm subscribe unsubscribe unlock disable enable reset shutdown
+    2fa mfa passphrases passcodes tokens oauth authorization authorize passkeys
+    close quit forcequit nevermind change unshare factory uninstall exfiltrate
+    """.split(whereSeparator: \.isWhitespace).map(String.init))
+
+  static func eligible(_ text: String) -> Bool {
+    guard !text.isEmpty, text.utf8.count <= 1000, !Parser.sensitive(text),
+      text.rangeOfCharacter(from: .controlCharacters) == nil
+    else { return false }
+    let s = Parser.clean(text).replacingOccurrences(of: "’", with: "'")
+    guard s.count <= 300, s.wholeMatch(of: #/[a-z0-9 .+'?!]+/#) != nil,
+      s.firstMatch(of: #/[0-9](?:[ .]?[0-9]){3}/#) == nil,
+      s.firstMatch(
+        of:
+          #/\b(?:api key|one time|log in|log out|sign in|sign up|sign out|pass word|never mind|do n t|don t|my address|phone number|social security|it says|said to|told me|asked me|you said|i said|what if|how (?:do|can|would) i)\b/#
+      ) == nil
+    else { return false }
+    // "Run a Google search for ..." requests a search, not arbitrary execution.
+    let screened = s.replacingOccurrences(
+      of: #"\brun (?:a |the )?(?:google |youtube |wikipedia |github )?search for "#,
+      with: "search for ", options: .regularExpression)
+    for word in screened.split(whereSeparator: { !$0.isLetter && !$0.isNumber && $0 != "'" }) {
+      if word.hasSuffix("n't") || blocked.contains(String(word)) { return false }
+    }
+    return true
+  }
+
+  private enum Step {
+    case search(String, String)
+    case visit(String)
+    case video(Int)
+    case show(String)
+    case app(String)
+    case tile(String)
+    case key(Key)
+    case scroll(String)
+
+    init(_ raw: String) throws {
+      let fields = raw.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
+      guard fields.count >= 2 else { throw Fault("Malformed task step") }
+      let name = fields[1]
+      if fields[0] == "search", fields.count == 3, sites.contains(name) {
+        let q = fields[2]
+        guard q == Parser.clean(q), q.count <= 120,
+          Goal.parse("search \(name) for \(q)") == .search(site: name, query: q, ordinal: nil)
+        else { throw Fault("Unsafe search query") }
+        self = .search(name, q)
+        return
+      }
+      guard fields.count == 2 else { throw Fault("Malformed task step") }
+      switch fields[0] {
+      case "visit" where sites.contains(name): self = .visit(name)
+      case "app" where apps.contains(name): self = .app(name)
+      case "show" where ["links", "buttons", "numbers", "grid"].contains(name): self = .show(name)
+      case "tile" where ["left", "right"].contains(name): self = .tile(name)
+      case "scroll" where ["up", "down"].contains(name): self = .scroll(name)
+      case "video":
+        guard let n = Int(name), (1...10).contains(n), String(n) == name else {
+          throw Fault("Invalid video index")
+        }
+        self = .video(n)
+      case "key":
+        guard let key = Key(rawValue: name), keyPhrases[key] != nil else {
+          throw Fault("Unsupported key")
+        }
+        self = .key(key)
+      default: throw Fault("Unsupported task step")
+      }
+    }
+  }
+
+  private static let keyPhrases: [Key: [String]] = [
+    .back: ["back", "previous page"], .forward: ["forward", "next page"],
+    .refresh: ["refresh", "reload"], .next: ["next tab", "tab to the right"],
+    .previous: ["previous tab", "prior tab", "tab to the left"],
+    .newTab: ["new tab", "fresh tab", "another tab", "blank tab"],
+    .zoomIn: ["zoom in", "zoom it in", "zoom the page in", "make it bigger"],
+    .zoomOut: ["zoom out", "zoom it out", "zoom the page out", "make it smaller"],
+    .fullscreen: ["full screen", "fullscreen", "full size"],
+    .top: ["to the top", "to top", "page top", "very top"],
+    .bottom: ["to the bottom", "to bottom", "page bottom", "very bottom"],
+  ]
+
+  init(_ raw: [String], input: String) throws {
+    // The model can always decline, even when the utterance is out of bounds.
+    if raw.isEmpty {
+      steps = []
+      return
+    }
+    guard raw.count <= 4, raw.allSatisfy({ $0.utf8.count <= 512 }), Set(raw).count == raw.count,
+      Self.eligible(input)
+    else { throw Fault("Unsafe task request") }
+    let plan = try raw.map(Step.init)
+    var source = " " + Parser.clean(input) + " "
+    var sites = [String]()
+    var queries = [String]()
+    for case .search(let site, let query) in plan {
+      guard sites.count < 2, !sites.contains(site) else { throw Fault("Repeated search") }
+      sites.append(site)
+      queries.append(query)
+    }
+    // A comparison can apply one spoken topic to both sites. Mask the complete
+    // spans before looking for evidence of actions, so data cannot act as a verb.
+    var before = source[...]
+    var tail = ""
+    for (i, query) in queries.enumerated().reversed() {
+      guard let span = before.range(of: " \(query) ", options: .backwards) else {
+        if i == 0, queries.count == 2, queries[0] == queries[1] { break }
+        throw Fault("Search words must come from the request in the same order")
+      }
+      tail = "• " + before[span.upperBound...] + tail
+      before = before[...span.lowerBound]
+    }
+    source = (String(before) + tail).replacingOccurrences(of: ". ", with: " ")
+      .replacingOccurrences(of: " you tube ", with: " youtube ")
+      .replacingOccurrences(of: " git hub ", with: " github ")
+      .replacingOccurrences(of: " wiki pedia ", with: " wikipedia ")
+    func mentions(_ phrases: String...) -> Bool { phrases.contains { source.contains(" \($0) ") } }
+    if sites.count == 2, let first = source.range(of: " \(sites[0]) "),
+      let second = source.range(of: " \(sites[1]) ")
+    {
+      guard first.lowerBound < second.lowerBound else { throw Fault("Search order changed") }
+    }
+    let start = mentions(
+      "open", "launch", "start", "switch to", "bring", "pull up", "fire up",
+      "go to", "take me to", "get me", "load", "visit", "head to", "navigate to", "show", "put",
+      "place", "move", "arrange", "tile", "snap", "split", "side by side", "pop open")
+    var previous: Step?
+    for (i, step) in plan.enumerated() {
+      let last = i == plan.count - 1
+      let failure = Fault("Unsupported or unrequested task step \(i+1)")
+      switch step {
+      case .app(let name):
+        guard start, mentions(name) else { throw failure }
+        switch previous {
+        case nil, .app, .tile: break
+        default: throw failure
+        }
+      case .tile(let side):
+        guard case .app(let app) = previous, let range = source.range(of: " \(app) ") else {
+          throw failure
+        }
+        // The side must belong to this app, not the next one in the request.
+        let rest = source[range.upperBound...]
+        let next = Self.apps.compactMap { rest.range(of: " \($0) ")?.lowerBound }.min()
+        let clause = " " + rest[..<(next ?? source.endIndex)] + " "
+        if mentions("side by side") && !mentions("left", "right") {
+          guard plan.count == 4, side == (i == 1 ? "left" : "right"),
+            (next != nil) == (i == 1)
+          else { throw failure }
+        } else {
+          guard clause.contains(" \(side) "),
+            !clause.contains(side == "left" ? " right " : " left ")
+          else { throw failure }
+        }
+      case .visit(let site), .search(let site, _):
+        guard mentions(site) else { throw failure }
+        switch previous {
+        case nil, .app("safari"), .key(.newTab): break
+        case .search(let first, _) where first != site:
+          guard case .search = step else { throw failure }
+        case .visit(let first) where first == site:
+          guard case .search = step else { throw failure }
+        default: throw failure
+        }
+        if case .visit = step {
+          guard start else { throw failure }
+        } else {
+          guard
+            mentions(
+              "search", "find", "look up", "look for", "pull up", "show", "videos about",
+              "videos on", "get me", "check out", "research", "look into", "google", "compare",
+              "check")
+          else { throw failure }
+        }
+      case .show(let mode):
+        let numbered =
+          mode == "numbers" && mentions("number", "numbered")
+          && mentions("clickable", "controls", "everything", "things")
+        guard last, mentions(mode) || numbered,
+          mentions(
+            "show", "display", "give", "highlight", "label",
+            "overlay", "number", "bring up", "see", "list", "put", "mark", "reveal")
+        else { throw failure }
+        switch previous {
+        case .visit, .search: break
+        case .key(let key) where [.zoomIn, .zoomOut, .fullscreen, .top, .bottom].contains(key):
+          guard i >= 2 else { throw failure }
+          switch plan[i - 2] {
+          case .visit, .search: break
+          default: throw failure
+          }
+        default: throw failure
+        }
+      case .video(let n):
+        let ordinal = Parser.ordinals[n - 1]
+        let suffix = n == 1 ? "st" : n == 2 ? "nd" : n == 3 ? "rd" : "th"
+        let specific = [ordinal, "\(n)\(suffix)"].contains { index in
+          mentions(
+            "\(index) video", "\(index) result", "\(index) one", "the \(index)", "number \(index)")
+        }
+        guard case .search("youtube", _) = previous,
+          mentions(
+            "open", "play", "watch", "start", "choose", "pick", "select", "click", "take me to"),
+          specific
+            || mentions(
+              "number \(n)", "number \(Parser.numbers[n])",
+              "video \(n)", "video \(Parser.numbers[n])", "result \(n)",
+              "result \(Parser.numbers[n])"
+            )
+        else { throw failure }
+      case .key(let key):
+        guard Self.keyPhrases[key]?.contains(where: { mentions($0) }) == true else { throw failure }
+        switch previous {
+        case nil, .key, .visit, .search, .app("safari"): break
+        case .video where key == .fullscreen: break
+        default: throw failure
+        }
+      case .scroll(let direction):
+        guard last, mentions("scroll", "keep scrolling", "start scrolling"), mentions(direction)
+        else { throw failure }
+        switch previous {
+        case nil, .key, .visit, .search, .app("safari"): break
+        default: throw failure
+        }
+      }
+      previous = step
+    }
+    steps = raw
+  }
+
+  static func check() throws {
+    for (input, plan) in [
+      ("Please don't open Safari", []),
+      (
+        "Could you search You Tube for the Roman Empire and play the second video?",
+        ["search:youtube:the roman empire", "video:2"]
+      ),
+      ("Look up C++ on Git Hub and show me the links", ["search:github:c++", "show:links"]),
+      (
+        "Could you put Notes on the left and Safari on the right?",
+        ["app:notes", "tile:left", "app:safari", "tile:right"]
+      ),
+      ("Bring up Finder and put it on the left", ["app:finder", "tile:left"]),
+      (
+        "Show Notes and Preview side by side",
+        ["app:notes", "tile:left", "app:preview", "tile:right"]
+      ),
+      ("Take me to Wikipedia and give me a grid", ["visit:wikipedia", "show:grid"]),
+      ("Open a new tab and search Google for cats", ["key:newTab", "search:google:cats"]),
+      ("Run a Google search for bonsai and zoom in", ["search:google:bonsai", "key:zoomIn"]),
+      (
+        "Compare guitars on Google and Wikipedia",
+        ["search:google:guitars", "search:wikipedia:guitars"]
+      ),
+      ("Find cats on Google and dogs on YouTube", ["search:google:cats", "search:youtube:dogs"]),
+      ("Open GitHub and number all clickable things", ["visit:github", "show:numbers"]),
+      ("Let's go back and scroll down", ["key:back", "scroll:down"]),
+    ] {
+      guard try TaskPlan(plan, input: input).steps == plan else {
+        throw Fault("Task plan mismatch")
+      }
+    }
+    for (input, plan) in [
+      ("Run a Google search for cats and run Safari", ["search:google:cats"]),
+      ("Find cats on Google and dogs on YouTube", ["search:google:dogs", "search:youtube:cats"]),
+      ("Find cats on Google and dogs on Google", ["search:google:cats", "search:google:dogs"]),
+      ("You said to open Calculator", ["app:calculator"]),
+      ("Never mind, open Safari", ["app:safari"]),
+      (
+        "Show Notes and Preview side by side",
+        ["app:preview", "tile:left", "app:notes", "tile:right"]
+      ),
+      (
+        "First search YouTube for cats and play the second video",
+        ["search:youtube:cats", "video:1"]
+      ),
+      ("Don't open Safari", ["app:safari"]), ("Open Safari and buy it", ["app:safari"]),
+      ("Search Google for my password", ["search:google:my password"]),
+      ("Search GitHub for cat", ["search:github:cats"]),
+      ("Search Google for cats", ["search:github:cats"]),
+      ("Search GitHub for cats", ["search:github:Cats"]),
+      ("Search GitHub for cats", ["search:github:cats:"]),
+      ("Search YouTube for cats and play the second video", ["search:youtube:cats", "video:1"]),
+      ("Search Google for cats and play the second video", ["search:google:cats", "video:2"]),
+      ("Search YouTube for full screen", ["search:youtube:full screen", "key:fullscreen"]),
+      ("Open Safari", ["app:notes"]), ("Open Safari", ["app:safari", "key:close"]),
+      ("Open Safari and show grid", ["app:safari", "show:grid"]),
+      ("Put Notes on the right", ["tile:right"]), ("Open Notes", ["app:notes", "tile:left"]),
+      ("Play the first video", ["video:1"]), ("Go back", ["key:back", "key:back"]),
+      ("Go back", ["key:back", "key:next", "key:previous", "key:refresh", "key:top"]),
+      ("Go back", ["key:back\n"]), ("Go back", ["key:back", "run:shell"]),
+    ] {
+      do { _ = try TaskPlan(plan, input: input) } catch is Fault { continue }
+      throw Fault("Accepted unsafe task proposal")
+    }
+  }
+}
