@@ -43,3 +43,5 @@ WhisperMouse asks for separate confirmation for visual clicks, risky labels, rig
 The optional replay tools read clips you specify and can print both filenames and transcripts. The synthetic speech script writes generated WAV files under `.bench/`. Do not commit recordings, screenshots or diagnostic logs containing private information.
 
 To uninstall, turn off **Control → Launch at login** if enabled, quit from the menu bar, revoke permissions and move `~/Applications/WhisperMouse.app` to the Trash. To reclaim the model space, remove only WhisperMouse’s Application Support folder. Remove saved phrases in Settings before uninstalling if you do not want them retained in preferences.
+
+When GPU speech is installed and enabled, one unclear utterance can be sent in memory to the local Qwen Python process. The worker runs offline. It has no network listener. A fixed numbered vocabulary is selected while the grid or badges are visible. No app content or saved aliases are sent to the model. The microphone timing diagnostic runs only when invoked and records numerical delays, with no recognition or saved audio.

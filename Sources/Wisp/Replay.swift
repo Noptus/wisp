@@ -21,13 +21,14 @@ func replay(_ paths: [String]) async throws {
   var decoding = [Double]()
   let env = ProcessInfo.processInfo.environment
   let english = env["TDT"] == "2"
-  let compare = english || env["TDT"] == "1"
+  let ultra = env["TDT"] == "ultra"
+  let compare = ultra || english || env["TDT"] == "1"
   var estimate = [Double]()
   var common = [Double]()
   var inference = [Double]()
-  if compare { try await Models.check(english ? "English" : "TDT") }
+  if compare { try await Models.check(english ? "English" : (ultra ? "Ultra" : "TDT")) }
   let t = now()
-  let tdt = compare ? try await Models.tdt(english: english) : nil
+  let tdt = compare ? try await Models.tdt(english: english, ultra: ultra) : nil
   if compare { print("TDT load and warm ms", (now() - t) * 1000) }
   for path in paths {
     let file = try AVAudioFile(forReading: URL(fileURLWithPath: path))
@@ -47,11 +48,13 @@ func replay(_ paths: [String]) async throws {
     var result = [String]()
     var total = 0.0
     var last = ""
+    var backlog = 0.0
     for i in stride(from: 0, through: samples.count - 320, by: 320) {
       let frame = Array(samples[i..<i + 320])
       let t = now()
       let final = try await decoder.feed(frame)
       let ms = (now() - t) * 1000
+      backlog = max(0, backlog - 20) + ms
       times.append(ms)
       total += ms
       if !decoder.text.isEmpty { last = decoder.text }
@@ -60,8 +63,8 @@ func replay(_ paths: [String]) async throws {
         inference.append(decoder.lastFlush)
         flush.append(ms)
         endpoints.append(Double(i + 320 - end) / 16)
-        estimate.append(ms + Double(i + 320 - end) / 16)
-        if end < 16000 { common.append(ms + Double(i + 320 - end) / 16) }
+        estimate.append(backlog + Double(i + 320 - end) / 16)
+        if end < 16000 { common.append(backlog + Double(i + 320 - end) / 16) }
       }
     }
     decoding.append(total)

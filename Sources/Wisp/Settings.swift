@@ -17,6 +17,7 @@ struct Settings: View {
   @AppStorage("adaptive") var adaptive = true
   @AppStorage("french") var french = false
   @AppStorage("threshold") var threshold = 0.0015
+  @AppStorage("gpuSpeech") var gpuSpeech = SecondPass.installed
   @AppStorage("tdt") var tdt = true
   @AppStorage("transcript") var transcript = true
   let pages = ["Start", "Voice", "Control", "Shortcuts", "Models"]
@@ -242,6 +243,12 @@ struct Settings: View {
       Toggle("Use TDT v3 for final commands", isOn: $tdt).disabled(app.busy || app.live).onChange(
         of: tdt
       ) { _, _ in app.load() }
+      Toggle("Recheck unclear speech on the GPU", isOn: $gpuSpeech)
+        .disabled(!SecondPass.installed || app.busy || app.live || !tdt)
+        .onChange(of: gpuSpeech) { _, _ in app.prepareRepair() }
+      Text(
+        SecondPass.installed ? app.gpuState : "Optional Qwen3-ASR · install with scripts/speech.sh"
+      ).font(.caption).foregroundStyle(.secondary)
       if app.busy { ProgressView(value: app.progress) }
       Text(app.model).foregroundStyle(.secondary)
       HStack {

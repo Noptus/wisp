@@ -20,6 +20,8 @@ scripts/install.sh
 
 The installer builds a release app, verifies speech files, installs to `~/Applications/WhisperMouse.app` and launches it. To update, quit WhisperMouse from its menu and rerun the installer. To launch again, double-click the app or run `open "$HOME/Applications/WhisperMouse.app"`. Look for the circular waveform in the menu bar.
 
+For more recognition help, install [uv](https://docs.astral.sh/uv/getting-started/installation/) and run `scripts/speech.sh`. This adds Qwen3-ASR 1.7B to a separate local Python environment and verifies 2.46 GB of 8-bit MLX weights. On the next launch, **Models → Recheck unclear speech on the GPU** controls this extra pass. The primary models can start listening while Qwen warms. Use **Start → Practice** to test your microphone and **Correct…** to save an exact correction.
+
 ## First minute
 
 1. Open **Settings → Start**. Choose **Set up** for Microphone and approve the macOS prompt. Wait for **On-device voice control** to appear.

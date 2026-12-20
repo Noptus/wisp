@@ -96,7 +96,7 @@ import SwiftUI
   }
   @objc func pressed(_ sender: NSButton) {
     activated = sender.title
-    sender.state = sender.state == .on ? .off : .on
+    sender.needsDisplay = true
     window.displayIfNeeded()
     response = now()
   }

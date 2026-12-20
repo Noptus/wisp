@@ -28,3 +28,9 @@ Anyone distributing NVIDIA model files should review section 2 of the [agreement
 ## Optional vision runtime
 
 The vision installer creates an isolated Python environment. [MLX-VLM](https://github.com/Blaizzy/mlx-vlm) by Prince Canuma and contributors uses the [MIT license](https://github.com/Blaizzy/mlx-vlm/blob/main/LICENSE). [MLX](https://github.com/ml-explore/mlx) is an Apple machine learning framework under the [MIT license](https://github.com/ml-explore/mlx/blob/main/LICENSE). Each package, including Pillow and Transformers, retains its own terms in the installed environment. Review these before redistributing any environment.
+
+## Additional speech components
+
+- GPU recognition uses [Qwen3-ASR-1.7B](https://huggingface.co/Qwen/Qwen3-ASR-1.7B) by the Qwen team, distributed separately as [MLX Community 8-bit](https://huggingface.co/mlx-community/Qwen3-ASR-1.7B-8bit/tree/a8379a2e2f9e313c9292cdf1af4055ab56d50d55) under [Apache 2.0](Apache-2.0.txt). The separate Python environment uses [MLX Audio](https://github.com/Blaizzy/mlx-audio) by Prince Canuma and contributors, MIT. Its package licenses accompany the Python installation.
+- The optional comparison downloads [Parakeet Ultra](https://huggingface.co/moondream/parakeet-ultra) by Moondream, a post-training of NVIDIA Parakeet TDT v3, from [Fluid Inference's Core ML export](https://huggingface.co/FluidInference/parakeet-ultra-coreml/tree/95eaa59a39d4394f047a4dc5cce480388a60d1b6) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The selected files are unchanged.
+- Benchmark only, outside the installed app, [Whisper large-v3-turbo](https://huggingface.co/openai/whisper-large-v3-turbo) and [whisper.cpp](https://github.com/ggml-org/whisper.cpp) use MIT terms.

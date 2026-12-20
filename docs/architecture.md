@@ -37,3 +37,9 @@ If OCR fails and the user has enabled UI-Venus, the app starts [ground.py](../Re
 - **New action** · Define a typed case. Decide whether it needs a scene, confirmation, a replay restriction and a cancellation check after each suspension. Test an app switch, a stale target and a rejected command.
 - **New recognizer** · Keep the microphone and the final dispatch gate. Compare the candidate on the same recorded inputs, measuring false actions and endpoint delay separately. Do not mix synthetic results with live microphone results.
 - **Future learning** · Keep demonstrations and training samples outside normal sessions. Require explicit opt-in, a preview and deletion controls before introducing any persistent recorder.
+
+## GPU speech recheck
+
+[SecondPass.swift](../Sources/Wisp/SecondPass.swift) sends ambiguous audio under ten seconds to a warmed [Qwen worker](../Resources/recognize.py) through standard input. A frame-energy threshold and minimum voiced duration precede this step. The worker sees mono samples and a boolean selecting a fixed command or number vocabulary. Neither app text nor the screen enters this prompt. The main decoder keeps listening. A new utterance, interruption, app switch, newer command or late result prevents dispatch.
+
+The second pass may stop or pause, adjust active movement speed, toggle media playback or precision, change overlays or select a grid cell. It cannot confirm, learn, type, issue a named or numbered click or run a sequence. Practice accepts a wider set for feedback without dispatch. GPU speech can unload after 150 seconds outside listening or on memory pressure. The next session falls back to primary speech while it reloads.

@@ -219,6 +219,7 @@ struct Parser {
         return .window(side)
       }
     }
+    if ["left", "right", "up", "down"].contains(s) { return nil }
     var dir = s
     for word in ["move ", "go ", "diagonally ", "slightly ", "to the "] where dir.hasPrefix(word) {
       dir = String(dir.dropFirst(word.count))

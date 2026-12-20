@@ -49,9 +49,10 @@ enum Models {
     }
     report(1)
   }
-  static func tdt(english: Bool = false) async throws -> AsrManager {
+  static func tdt(english: Bool = false, ultra: Bool = false) async throws -> AsrManager {
     let models = try AsrModels.loadLocal(
-      from: home.appendingPathComponent(english ? "v2" : "tdt"), version: english ? .v2 : .v3)
+      from: home.appendingPathComponent(english ? "v2" : (ultra ? "ultra" : "tdt")),
+      version: english ? .v2 : (ultra ? .ultra : .v3))
     let manager = AsrManager(models: models)
     var state = try TdtDecoderState()
     _ = try await manager.transcribe([Float](repeating: 0, count: 16000), decoderState: &state)
@@ -202,6 +203,8 @@ final class StreamDecoder {
   var floor: Float = 0.0007
   var pending = [Float](repeating: 0, count: 3200)
   var utterance = [Float]()
+  var repairSamples = [Float]()
+  var allowRepair = false
   var finalizer: AsrManager?
   var text = ""
   var level: Float = 0
@@ -222,6 +225,7 @@ final class StreamDecoder {
     let loud = level > max(voiceThreshold, min(0.035, floor * 2.4))
     if loud {
       if voice == 0 {
+        repairSamples.removeAll()
         firstVoice = now()
         lastPartial = 0
       }
@@ -285,6 +289,7 @@ final class StreamDecoder {
     } else {
       text = ""
     }
+    repairSamples = allowRepair && voice >= 1280 && utterance.count < 160_000 ? utterance : []
     let result = text.trimmingCharacters(in: .whitespacesAndNewlines)
     await model.reset()
     pending = [Float](repeating: 0, count: 3200)

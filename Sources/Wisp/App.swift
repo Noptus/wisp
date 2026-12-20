@@ -14,7 +14,13 @@ import SwiftUI
   private var timeout: Timer?
   private var exitSignal: DispatchSourceSignal?
   private var pressure: DispatchSourceMemoryPressure?
-  private var session = 0
+  var session = 0
+  let second = SecondPass()
+  var gpuReady = false
+  var gpuLoad: Task<Void, Never>?
+  var gpuCorrection: Task<Void, Never>?
+  var gpuTimer: Task<Void, Never>?
+  @Published var gpuState = "GPU speech idle"
   private var lastSpeech = now()
   private var lastMic = now()
   private var level = 0.0, lastHUD = 0.0
@@ -60,7 +66,8 @@ import SwiftUI
   func applicationDidFinishLaunching(_ notification: Notification) {
     prefs.register(defaults: [
       "speed": 440.0, "scroll": 300.0, "ramp": 0.36, "silence": 320.0, "timeout": 180.0,
-      "transcript": true, "tdt": true, "adaptive": true, "threshold": 0.0015,
+      "transcript": true, "tdt": true, "gpuSpeech": SecondPass.installed, "adaptive": true,
+      "threshold": 0.0015,
     ])
     aliases = prefs.dictionary(forKey: "aliases") as? [String: String] ?? [:]
     item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -85,7 +92,9 @@ import SwiftUI
     }
     keys.takeover = { [weak self] in
       guard let self else { return }
-      if !self.practice && (self.live || self.engine.automation || self.worker != nil) {
+      if !self.practice
+        && (self.live || self.engine.automation || self.worker != nil || self.gpuCorrection != nil)
+      {
         self.halt()
       }
     }
@@ -122,6 +131,7 @@ import SwiftUI
     pressure?.setEventHandler { [weak self] in
       guard let self else { return }
       self.engine.ground.cancel()
+      self.stopRepair()
       if !self.live && self.worker == nil { self.unload() }
     }
     pressure?.resume()
@@ -143,6 +153,7 @@ import SwiftUI
   func applicationWillTerminate(_ notification: Notification) {
     halt()
     engine.ground.cancel()
+    stopRepair()
   }
   @objc func changed() {
     let next = NSWorkspace.shared.frontmostApplication
@@ -218,6 +229,7 @@ import SwiftUI
   func load(download: Bool = false) {
     guard !busy, !live else { return }
     let useTDT = prefs.bool(forKey: "tdt")
+    if !useTDT { stopRepair() }
     ready = false
     busy = true
     progress = 0
@@ -236,6 +248,7 @@ import SwiftUI
         if useTDT { accurate = try await Models.tdt() }
         stream = asr
         ready = true
+        prepareRepair()
         model = useTDT ? "Realtime + TDT ready" : "Realtime ready"
         if args.contains("--diagnostics") {
           print(
@@ -252,6 +265,7 @@ import SwiftUI
     ready = false
     stream = nil
     accurate = nil
+    stopRepair()
     model = "Unloaded · choose Load to warm speech"
   }
   func icon() {
@@ -349,6 +363,7 @@ import SwiftUI
       window?.orderOut(nil)
       NSApp.hide(nil)
     }
+    prepareRepair()
     engine.motor.speed = prefs.double(forKey: "speed")
     engine.motor.scrollSpeed = prefs.double(forKey: "scroll")
     engine.motor.ramp = prefs.double(forKey: "ramp")
@@ -371,6 +386,7 @@ import SwiftUI
     icon()
     show("Starting microphone", conversation ? "Conversation" : "Hold to talk")
     let silence = Int(prefs.double(forKey: "silence"))
+    let allowRepair = prefs.bool(forKey: "gpuSpeech") && SecondPass.installed
     let adaptive = prefs.bool(forKey: "adaptive")
     let threshold = Float(prefs.double(forKey: "threshold"))
     micStart = now()
@@ -386,6 +402,7 @@ import SwiftUI
       let decoder = StreamDecoder(stream, continuous: conversation, ms: silence)
       decoder.finalizer = finalizer
       decoder.adaptive = adaptive
+      decoder.allowRepair = allowRepair
       decoder.voiceThreshold = threshold
       do {
         var lastMeter = 0.0
@@ -399,20 +416,23 @@ import SwiftUI
           while buffer.count >= 320 {
             let pcm = Array(buffer.prefix(320))
             buffer.removeFirst(320)
+            let previousVoice = decoder.voice
             let final = try await decoder.feed(pcm)
+            if previousVoice == 0 && decoder.voice > 0 { await self?.newSpeech(version) }
             if decoder.text != previous || now() - lastMeter > 0.09 || final != nil {
               lastMeter = now()
               previous = decoder.text
               await self?.receive(
                 version, decoder.text, Double(decoder.level), final, frame.lag, decoder.lastPause,
-                decoder.lastFlush)
+                decoder.lastFlush, final != nil ? decoder.repairSamples : [])
+              if final != nil { decoder.repairSamples = [] }
             }
           }
         }
         if !buffer.isEmpty && !conversation { _ = try await decoder.feed(buffer) }
         try Task.checkCancellation()
         let result = conversation ? "" : try await decoder.finalize()
-        await self?.finished(version, result, nil)
+        await self?.finished(version, result, nil, decoder.repairSamples)
       } catch {
         if !Task.isCancelled { await self?.finished(version, "", error.localizedDescription) }
       }
@@ -431,9 +451,15 @@ import SwiftUI
       }
     }
   }
+  func newSpeech(_ version: Int) {
+    guard version == session else { return }
+    gpuCorrection?.cancel()
+    gpuCorrection = nil
+    heard = ""
+  }
   func receive(
     _ version: Int, _ partial: String, _ amplitude: Double, _ final: String?, _ lag: Double,
-    _ pause: Double, _ flush: Double
+    _ pause: Double, _ flush: Double, _ pcm: [Float]
   ) {
     guard version == session else { return }
     lastMic = now()
@@ -451,8 +477,10 @@ import SwiftUI
       recognizerTiming = String(format: "%.0f ms pause  ·  %.0f ms recognition", pause, flush)
     }
     if let final {
-      if !final.isEmpty && (!suppressFinal || Parser.interrupt(Parser.clean(final)) == .pause) {
-        route(final)
+      if (!final.isEmpty || !pcm.isEmpty)
+        && (!suppressFinal || Parser.interrupt(Parser.clean(final)) == .pause)
+      {
+        resolveSpeech(final, pcm: pcm)
       }
       suppressFinal = false
     } else if !partial.isEmpty && heard != partial {
@@ -504,7 +532,7 @@ import SwiftUI
     show("Acting", prefs.bool(forKey: "transcript") ? raw : "")
     engine.accept(raw, aliases: aliases)
   }
-  func finished(_ version: Int, _ final: String, _ failure: String?) {
+  func finished(_ version: Int, _ final: String, _ failure: String?, _ pcm: [Float] = []) {
     guard version == session else { return }
     mic?.stop()
     mic = nil
@@ -519,9 +547,10 @@ import SwiftUI
     } else if !firstFrame {
       micStatus = "Input wasn’t ready. Wait for Listening, then speak."
       show("Try again", micStatus)
-    } else if !final.isEmpty && (!suppressFinal || Parser.interrupt(Parser.clean(final)) == .pause)
+    } else if (!final.isEmpty || !pcm.isEmpty)
+      && (!suppressFinal || Parser.interrupt(Parser.clean(final)) == .pause)
     {
-      route(final)
+      resolveSpeech(final, pcm: pcm)
     } else {
       show("Ready", suppressFinal ? "Stopped" : "No speech detected")
     }
@@ -534,6 +563,8 @@ import SwiftUI
   }
   @objc func halt() {
     engine.forget()
+    gpuCorrection?.cancel()
+    gpuCorrection = nil
     session += 1
     worker?.cancel()
     if let ending = worker {

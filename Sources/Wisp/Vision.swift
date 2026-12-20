@@ -67,20 +67,20 @@ struct Snapshot {
   }
 }
 
-/// A private pipe, no network listener. Outputs can only suggest a point.
-final class Grounder: @unchecked Sendable {
-  private let queue = DispatchQueue(label: "wisp.ground")
+/// A private pipe, no network listener. Both sides share one strictly ordered request queue.
+final class LocalWorker: @unchecked Sendable {
+  enum Kind { case speech, vision }
+  private let kind: Kind
+  private let queue: DispatchQueue
+  init(_ kind: Kind) {
+    self.kind = kind
+    queue = DispatchQueue(label: "wisp.\(kind)")
+  }
   private let lock = NSLock()
   private var process: Process?
   private var reader: FileHandle?
   private var writer: FileHandle?
   private var generation = 0
-  static var installed: Bool {
-    FileManager.default.isExecutableFile(
-      atPath: home.appendingPathComponent("vision/bin/python").path)
-      && FileManager.default.fileExists(
-        atPath: home.appendingPathComponent("venus/model.safetensors").path)
-  }
   func cancel() {
     lock.lock()
     defer { lock.unlock() }
@@ -93,11 +93,15 @@ final class Grounder: @unchecked Sendable {
     let p = Process()
     let inPipe = Pipe()
     let outPipe = Pipe()
+    let name = kind == .speech ? "recognize" : "ground"
     let script =
-      Bundle.main.url(forResource: "ground", withExtension: "py")
-      ?? URL(fileURLWithPath: "Resources/ground.py")
-    p.executableURL = home.appendingPathComponent("vision/bin/python")
-    p.arguments = ["-I", script.path, home.appendingPathComponent("venus").path]
+      Bundle.main.url(forResource: name, withExtension: "py")
+      ?? URL(fileURLWithPath: "Resources/\(name).py")
+    p.executableURL = home.appendingPathComponent(
+      kind == .speech ? "speech/bin/python" : "vision/bin/python")
+    p.arguments = [
+      "-I", script.path, home.appendingPathComponent(kind == .speech ? "qwen" : "venus").path,
+    ]
     p.standardInput = inPipe
     p.standardOutput = outPipe
     p.standardError = FileHandle.nullDevice
@@ -120,7 +124,7 @@ final class Grounder: @unchecked Sendable {
       throw error
     }
     lock.unlock()
-    guard let reader, let writer else { throw Fault("Visual model unavailable") }
+    guard let reader, let writer else { throw Fault("Local model unavailable") }
     try writer.write(contentsOf: data + Data([10]))
     var result = Data()
     while result.count < 2048 {
@@ -131,6 +135,27 @@ final class Grounder: @unchecked Sendable {
     }
     return result
   }
+  func request(_ data: Data) async throws -> Data {
+    let version = lock.withLock { generation }
+    try Task.checkCancellation()
+    let bytes: Data = try await withCheckedThrowingContinuation { continuation in
+      queue.async { continuation.resume(with: Result { try self.perform(data, version: version) }) }
+    }
+    try Task.checkCancellation()
+    return bytes
+  }
+  deinit { cancel() }
+}
+
+final class Grounder: @unchecked Sendable {
+  private let worker = LocalWorker(.vision)
+  func cancel() { worker.cancel() }
+  static var installed: Bool {
+    FileManager.default.isExecutableFile(
+      atPath: home.appendingPathComponent("vision/bin/python").path)
+      && FileManager.default.fileExists(
+        atPath: home.appendingPathComponent("venus/model.safetensors").path)
+  }
   func point(_ snapshot: Snapshot, query: String) async throws -> Target? {
     struct Reply: Decodable { let x: Int?, y: Int? }
     guard
@@ -138,12 +163,7 @@ final class Grounder: @unchecked Sendable {
         using: .png, properties: [:])
     else { return nil }
     let data = try JSONEncoder().encode(["png": png.base64EncodedString(), "query": query])
-    let version = lock.withLock { generation }
-    try Task.checkCancellation()
-    let bytes: Data = try await withCheckedThrowingContinuation { continuation in
-      queue.async { continuation.resume(with: Result { try self.perform(data, version: version) }) }
-    }
-    try Task.checkCancellation()
+    let bytes = try await worker.request(data)
     let reply = try JSONDecoder().decode(Reply.self, from: bytes)
     guard let x = reply.x, let y = reply.y, (0...1000).contains(x), (0...1000).contains(y) else {
       return nil

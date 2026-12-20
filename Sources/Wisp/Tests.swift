@@ -132,6 +132,24 @@ enum Tests {
     ] {
       try verify(fixture(name, 0, 0).needsConfirmation, "gated " + name)
     }
+    for text in [
+      "click", "confirm action", "click send", "open Safari", "type hi",
+      "when I say home open Safari", "scroll down and slower", "seven",
+    ] {
+      try verify(
+        !SecondPass.safeRepair(text, grid: false, moving: false), "restrict secondary transcripts")
+    }
+    try verify(SecondPass.safeRepair("stop", grid: false, moving: true), "GPU stop")
+    try verify(SecondPass.safeRepair("seven", grid: true, moving: false), "GPU grid digit")
+    try verify(
+      Parser.corrected("to", numbered: true, moving: false, french: false) == "two",
+      "grid homophone")
+    try verify(
+      Parser.corrected("to", numbered: false, moving: false, french: false) == "to",
+      "contextual only")
+    try verify(
+      Parser.corrected("affiche la grille", numbered: false, moving: false, french: true)
+        == "show grid", "French")
     let display = CGRect(x: -1920, y: -240, width: 1920, height: 1080)
     let cell = display.cell(6).cell(2).cell(9)
     try verify(display.contains(cell) && cell.center.x < 0, "negative display origin")

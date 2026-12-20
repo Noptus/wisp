@@ -1,5 +1,6 @@
 import AppKit
 
+signal(SIGPIPE, SIG_IGN)
 let args = Array(CommandLine.arguments.dropFirst())
 if ["--render-onboarding", "--mic-test", "--lab"].contains(args.first ?? "") {
   let lab = MainActor.assumeIsolated { Lab() }
@@ -18,6 +19,12 @@ if args.first?.hasPrefix("--") == true && !args.contains("--settings")
         for key in ["Model", "TDT"] {
           try await Models.check(key, download: true) { print(key, Int($0 * 100), "%") }
         }
+      } else if args[0] == "--download-qwen" {
+        try await Models.check("Qwen", download: true)
+      } else if args[0] == "--download-ultra" {
+        try await Models.check("Ultra", download: true)
+      } else if args[0] == "--gpu-replay" {
+        try await SecondPass.benchmark(Array(args.dropFirst()))
       } else if args[0] == "--download-v2" {
         try await Models.check("English", download: true)
       } else if args[0] == "--replay" {

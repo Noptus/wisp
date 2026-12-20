@@ -12,4 +12,4 @@ if [[ -e "$dest" ]]; then
 fi
 ditto dist/WhisperMouse.app "$dest"
 codesign --verify --strict "$dest"
-open "$dest"
+if [[ "${1:-}" != --no-launch ]]; then open "$dest"; fi
