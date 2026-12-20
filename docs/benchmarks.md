@@ -4,9 +4,9 @@
 
 ## What was measured
 
-The [corpus](../Benchmarks/commands.tsv) contains 156 distinct phrases, with 132 expected plans and 24 negatives. “Correct” means the recognized utterance produced the expected typed plan. It can still be refused by the execution layer. A wrong nonempty plan is more serious than an unrecognized phrase. A background activation is any nonempty plan from a negative clip, including a stop. A search or dictation is scored after normalization. No replay drives the desktop.
+The original [corpus](../Benchmarks/commands.tsv) had 156 distinct phrases, with 132 expected plans and 24 negatives. The continuation suite adds “scroll down to the comments”, for 157 current routing checks. “Correct” means the recognized utterance produced the expected typed plan. It can still be refused by the execution layer. A wrong nonempty plan is more serious than an unrecognized phrase. A background activation is any nonempty plan from a negative clip, including a stop. A search or dictation is scored after normalization. No replay drives the desktop.
 
-All voices below are synthetic. The six English voices are macOS speech synthesizers. Thomas is a French synthesizer asked to read English. It exaggerates some pronunciation differences and cannot predict recognition for a French-accented human speaker. The test phrases informed the command grammar. There is no independent population sample here.
+The replay comparisons use synthetic voices. The six English voices are macOS speech synthesizers. Thomas is a French synthesizer asked to read English. It exaggerates some pronunciation differences and cannot predict recognition for a French-accented human speaker. The test phrases informed the command grammar. There is no independent population sample here.
 
 ## Choosing the primary decoder
 
@@ -112,9 +112,69 @@ The release push-to-talk replay reported 508,067,840 bytes maximum RSS via `/usr
 
 In 25 settled half-second samples with the microphone off, Swift and its child reported 188.08 MiB summed RSS and 0.0% CPU at the displayed precision for p50, p95 and maximum. RSS excludes much of the Metal and compressed memory visible in the footprint. Whole-device GPU utilization was 22/24/24%. System-wide free memory was 48% by `memory_pressure -Q`. Swap remained at 1825 MiB. During an earlier interval with two copies of the speech runtime and model startup, machine-wide GPU reached 100% and swap rose from 1021 to 1841 MiB. This stress interval cannot be attributed to one app. The optional speech worker exited after the idle timeout. In 25 further samples, RSS was 55.19/55.25/55.25 MiB, CPU rounded to zero, and swap was unchanged at 2239 MiB. The machine was under variable load throughout the comparisons. A longer single-instance session is needed to evaluate swapping in daily use.
 
+## Live Bluetooth input
+
+Powerbeats Pro delivered the first buffer in 181.6 ms from one cold microphone start. The next 151 packet intervals had p50/p95/maximum of 20.00/20.15/20.31 ms. Measured from the end of the frame timestamp to the callback, 152 frames took 0.90/1.08/2.53 ms. This clock excludes unknown acoustic and Bluetooth buffering before the timestamp.
+
+One real speaker completed all 50 practice prompts on 0.1.1. Parakeet TDT v3 and restricted Qwen rechecks matched **41 of 50** action plans. Nine failed, none were skipped. Background speech or noise was reported during the run, so a recorded response need not be the speaker's intended utterance. This prompted test had no negative control period, no measurement of false activations in normal conversation and no saved audio for rescoring. It precedes the correction and timing changes in 0.1.2.
+
+| Estimated last speech frame to plan | n | p50 ms | p95 ms | Worst ms |
+|---|---:|---:|---:|---:|
+| All prompts | 50 | 323.9 | 1375.1 | 4787.4 |
+| Matched only | 41 | 279.8 | 500.0 | 886.6 |
+| Matched without a GPU repair | 39 | 277.9 | 484.8 | 500.0 |
+
+35/50 prompts matched within 400 ms and 39/50 within 700 ms. No desktop action followed these prompts. The live process footprint sampled during this run was 82.6 MiB for Swift and 2.4 GiB for its GPU worker. Per-process peaks were 85.9 MiB and 3.2 GiB. System swap usage was 1815 MiB. An isolated sample cannot measure a swap rate. Individual reports remain outside the repository.
+
+## Pauses within a phrase
+
+Two local voices each read five pairs of fragments with added gaps of 100, 300, 400 and 600 ms. The two fragments were synthesized independently. The 0.1.1 decoder matched 14/40 whole plans, with 22 wrong nonempty plans. Protecting numbered openings and selected continuations and recognizing sentence punctuation improved this to 28/40, with 12 wrong nonempty plans. “Open five in a new tab” improved from 2/8 to 6/8. All ten 600 ms cases still split. With long deliberate pauses use push-to-talk. Neither these synthetic timings nor reinterpreting a saved transcript demonstrates a new live score.
+
+~~~sh
+python3 scripts/continuations.py
+TDT=1 .build/release/Wisp --replay .bench/continuations/clips/*/*/*.wav > .bench/continuations.log
+.build/release/Wisp --score .bench/continuations.log
+~~~
+
+## Installed 0.1.2 checks
+
+The updated installed bundle passed all 157 typed commands, the 50-prompt scorecard and private-file checks, gesture simulation, 100 cancellation races, simulated readiness and URL validation. The separate WebKit fixture saw 192/192 expected activations in 12 shuffled trials. Two archived synthetic speech workflows using the same fixture yielded eight more expected activations. WebKit synthetic event dispatch through receipt took 0.18/1.04/6.47 ms (p50/p95/maximum).
+
+| Decoder on the same 210 difficult synthetic clips | Correct plans | Wrong nonempty plans | Background activations | Estimated speech end to final, p50 / p95 / max (ms) |
+|---|---:|---:|---:|---:|
+| Parakeet TDT v3 | 141/162 | 2 | 0/48 | 272.9 / 490.4 / 559.2 |
+| Add Qwen on unrecognized speech and allow early interrupts | 148/162 | 2 | 0/48 | 273.9 / 790.2 / 1089.4 |
+
+Qwen provided seven accepted repairs in 45 rechecks. Recheck latency was 287.0/404.8/625.5 ms. The two wrong plans in the combined run came from “there” becoming a reference to the first result and “open Safari” becoming a target search. This test has no active motion and never clicks. The earlier combined replay scored the same but had a higher p95 of 887.1 ms. System load varied. Do not attribute that difference to the changes in the app.
+
+## Adaptive endpoint sweep
+
+The 210 difficult clips plus 40 continuation probes were replayed on the same installed build with only the base pause setting changed. These rows exclude Qwen. Timings use 164 clips shorter than one second. The longer suite includes deliberately split phrases, so its early endpoints cannot be treated as valid final latencies.
+
+| Base pause | Exact plans | Wrong nonempty plans | Negative clips activated | Short p50 / p95 / max (ms) |
+|---|---:|---:|---:|---:|
+| 280 ms | 168/202 | 15 | 0/48 | 224.0 / 489.3 / 500.2 |
+| 300 ms | 168/202 | 15 | 0/48 | 239.0 / 489.3 / 500.3 |
+| 320 ms | 169/202 | 14 | 0/48 | 261.4 / 489.3 / 500.1 |
+
+The shorter thresholds both created one extra final on the same “show numbers” clip. The existing 320 ms adaptive setting was retained. Recognized interruptions still use a separate path. Reproduce after preparing the clips above.
+
+~~~sh
+for delay in 280 300 320; do
+  log=".bench/end-$delay.log"
+  SILENCE="$delay" TDT=1 .build/release/Wisp --replay .bench/voices/*/*.wav .bench/{quiet,pauses,Thomas}/*.wav .bench/continuations/clips/*/*/*.wav > "$log"
+  .build/release/Wisp --score "$log"
+  tail -8 "$log"
+done
+~~~
+
+## Native lab status
+
+The first 0.1.0 lab attempt lost foreground focus. The second stopped at a check that combined the AXPress return code, sender and arrival time. The old diagnostic reported “Wrong button” for any of the three. It cannot establish that a different button fired. Version 0.1.2 tracks the exact sender, callback count and transport status. It never retries an unacknowledged press. The new signed bundle requires macOS Accessibility approval before this test can run. No native success or physical hotkey delivery can be inferred from replay.
+
 ## Limits of this run
 
-The installed build reported that macOS had not approved the microphone, Accessibility or screen capture. Live diagnostics stopped before recording frames or sending events. There is no human recording or measured Bluetooth speech accuracy, acoustic echo test, live AX traversal, capture latency, voice-to-visible timing, measured frame rate, public-site session, multi-display field test or sleep/wake trial. There is no general LLM reasoning pipeline to benchmark. The deterministic multi-step grammar is included in the parser checks. Use the local drill before relying on voice control.
+There is no acoustic echo benchmark, physical hotkey timing, live voice-to-visible timing, measured frame rate, public-site session, multi-display field test or sleep/wake trial. The local goal executor uses a bounded grammar and readiness checks. It does not run a general-purpose LLM.
 
 ## Reproduce
 
@@ -135,8 +195,10 @@ TDT=1 COMBINED=1 .build/release/Wisp --replay .bench/{Samantha,Daniel}/*.wav > .
 SPEECH_REPLAY=.bench/english-final.log Benchmarks/playground/test.sh
 scripts/live-test.sh --mic-test
 scripts/live-test.sh --lab
+# With the menu app quit and synthetic clips generated by scripts/synthesize.py Samantha
+scripts/live-test.sh --lab --controls "$PWD/.bench/Samantha"
 ```
 
-The two live diagnostics require existing user approvals. The first samples three seconds of microphone timing without saving sound. The second brings an isolated test window forward, verifies 20 AX presses with AppKit redraw timing, and attempts 10 screen captures if authorized. It stops on a focus change. The normal benchmarks do neither.
+The two live diagnostics require existing user approvals. The first samples three seconds of microphone timing without saving sound. The second brings an isolated test window forward, verifies 20 AX presses with AppKit redraw timing, and attempts 10 screen captures if authorized. It stops on a focus change. The optional --controls phase takes over the pointer for fixed commands in that same test window. It measures the app’s actual button callback, text value, scroll offset, pointer position and window frame. It checks speed changes and stops separately. Give it a few seconds without moving the mouse. Any physical takeover or loss of focus stops the test. Passing the clips folder adds a paced, fixed-phrase synthetic replay after the direct text trials. Use the standard benchmarks for unattended testing without any native actions.
 
-For human evaluation, use **Start → Practice without controlling other apps → Short command drill** at the intended distance. Record counts of matches, repeats, silent misses and unintended activations. Repeat under ordinary browser playback with headphones and with speakers. Keep results separate for each input device, language, accent and distance. No training data is collected automatically.
+For human evaluation use **50-command test** from the menu bar and choose **Start & save results**. Use **That was noise** for an unintended response, **Mark missed** for a silent miss and **Undo last** only to correct an accidental advance. The private report lists prompts, transcripts, results, false starts and timing. Repeat under ordinary browser playback with headphones and with speakers. Keep results separate for each input device, language, accent and distance. No training data is collected automatically.
