@@ -1,4 +1,4 @@
-# WhisperMouse
+# Wisp · WhisperMouse for macOS
 
 Control a Mac by voice from the menu bar. Say “Scroll down,” adjust the speed with “Slower,” then say “Stop.” Select visible controls by name, by number or by narrowing a grid around the pointer.
 
@@ -12,9 +12,11 @@ Use an Apple silicon Mac with macOS 14 or later, a microphone, and Swift 6.2 or 
 
 Before installing, read the [model licenses](Resources/ThirdParty.md). Setup downloads approximately 707 MB of speech weights from Hugging Face in addition to the build dependencies.
 
-Double-click **Install.command** in Finder while connected to the internet. To install from Terminal, open the project directory containing `Package.swift` and run the installer.
+[Download the source](https://github.com/Noptus/wisp/archive/refs/heads/main.zip), unzip it and double-click **Install.command** in Finder while connected to the internet. You can also clone and install from Terminal.
 
 ```sh
+git clone https://github.com/Noptus/wisp.git
+cd wisp
 scripts/install.sh
 ```
 
