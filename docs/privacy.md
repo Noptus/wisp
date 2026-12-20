@@ -11,7 +11,7 @@
 | GPU speech | When installed and enabled, the local Qwen worker can receive a short unclear utterance in memory and a flag for number vocabulary. It runs offline. No app content or saved shortcuts are added to its prompt. |
 | Controls and history | Recent control labels, positions, movement and navigation candidates can stay in memory across commands and app switches. “Stop” and releasing push-to-talk preserve this context. “Pause listening” or the emergency shortcut clears it. |
 | Screenshots | Optional visual search processes a foreground window in memory. Local OCR and the optional vision worker can see content throughout that image. No screenshot archive is created. |
-| Preferences | macOS preferences store shortcut choice, input, speed, model options and explicitly saved phrases. A saved phrase and its command are plain text. Remove them under **Shortcuts**. |
+| Preferences | macOS preferences store shortcut choice, input, speed, model options and explicitly saved phrases and spellings. Corrections and their replacements are plain text. Remove them under **Shortcuts**. |
 | Models | Speech files, optional vision weights and private Python environments live under `~/Library/Application Support/WhisperMouse/`. They remain after quitting. |
 
 The optional speech and vision workers communicate through local pipes. A worker can retain its most recent request in memory until the next request or shutdown. Pausing listening does not guarantee immediate erasure of memory buffers.

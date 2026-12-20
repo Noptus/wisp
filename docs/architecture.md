@@ -5,7 +5,7 @@ WhisperMouse is a Swift Package Manager executable called `Wisp`. The [build scr
 ## Speech and interruption
 
 1. [Speech.swift](../Sources/Wisp/Speech.swift) uses AVFoundation to capture mono 16 kHz floating-point samples on a dedicated queue. A bounded asynchronous stream connects capture to one decoder per session. The consumer splits packets into 20 ms frames, including larger packets from Bluetooth devices. Overflow or a frame more than one second behind ends the session.
-2. The decoder uses frame energy, a noise estimate and the selected sensitivity to detect speech. Once input is running, a rolling 200 ms buffer helps preserve word onsets. FluidAudio streams the 160 ms Parakeet Realtime model. Its partial transcripts can interrupt the motor or start an Accessibility lookup for highlighting.
+2. The decoder uses frame energy, a noise estimate and the selected sensitivity to detect speech. Once input is running, a rolling 200 ms buffer helps preserve word onsets. FluidAudio streams the 160 ms Parakeet Realtime model. Its partial transcripts can interrupt automation or start an Accessibility lookup for highlighting. When idle, the app waits for the full phrase before treating “cancel” or “stop” as an interrupt. A listening pause is always available.
 3. By default Parakeet TDT v3 decodes the complete utterance. Push-to-talk waits for release, captures at least 105 ms more audio to accommodate delayed packets and flushes the last partial frame. Conversation mode waits for a configurable quiet interval. The streaming model can also finalize alone.
 4. The app suppresses duplicate dispatch after a partial interrupt. A command belongs to the app that had focus at speech onset. Switching away and back invalidates the utterance. Interrupts remain available across app changes. Practice mode sends the result to the walkthrough. Each consumer checks its session identifier before updating state. A new consumer waits for its predecessor before resetting the shared model.
 
@@ -15,15 +15,15 @@ The emergency hotkey takes a separate path. It calls the main-actor stop handler
 
 ## Optional GPU speech recheck
 
-When the primary final transcript is empty or has no recognized command after corrections and aliases, [SecondPass.swift](../Sources/Wisp/SecondPass.swift) can send the utterance to a warm [Qwen3-ASR worker](../Resources/recognize.py) through standard input. It requires TDT, at least 80 ms of detected speech, less than ten seconds of buffered audio, no pending approval and no detected sensitive phrase. The worker receives mono samples and a flag selecting a fixed command or number vocabulary. A valid primary command skips this step even when it was misheard.
+When the primary final transcript is empty or has no recognized command after corrections and aliases, [SecondPass.swift](../Sources/Wisp/SecondPass.swift) can send the utterance to a warm [Qwen3-ASR worker](../Resources/recognize.py) through standard input. It requires TDT, at least 80 ms of detected speech, less than ten seconds of buffered audio, no pending approval and no detected sensitive phrase. The worker skips longer phrases over four words and phrases that start with an interrupt word followed by more words. The worker receives mono samples and a flag selecting a fixed command or number vocabulary. A valid primary command skips this step even when it was misheard.
 
 The primary decoder keeps listening. A new utterance cancels the recheck. Before dispatch, the app checks session, command generation, frontmost app, practice state and a 1.6 second time limit. When motion is idle, the pointer must still be within three points of its starting position.
 
-A recheck may stop or pause, adjust active movement speed, toggle media playback or precision, change overlays or select a grid cell. It cannot confirm, learn, type, start motion, click a control or run a sequence. Practice accepts more commands for feedback without dispatch. A 150 second timer checks whether listening has stopped before releasing the worker. Memory pressure can also unload it. Primary speech stays available while it reloads.
+A recheck may stop or pause, adjust active movement speed, toggle media playback or precision, change overlays or select a grid cell. It cannot confirm, learn, type, start motion, click a control or run a sequence. Practice shows a suggestion for other recognized commands so the user can explicitly save a correction. A 150 second timer checks whether listening has stopped before releasing the worker. Memory pressure can also unload it. Primary speech stays available while it reloads.
 
 ## Routing and execution
 
-[Intent.swift](../Sources/Wisp/Intent.swift) normalizes a command, handles reserved phrases and expands an exact saved alias once. The grammar produces an array of typed `Action` values. It rejects unsupported steps or plans longer than four actions. The engine executes sequentially and stops at unresolved selections or approvals. There is no general-purpose planner or command interpreter.
+[Intent.swift](../Sources/Wisp/Intent.swift) normalizes a command, handles reserved phrases and expands an exact saved alias once. The grammar produces an array of typed `Action` values. User spellings are applied to a single typed text payload only after routing. It rejects unsupported steps or plans longer than four actions. The engine executes sequentially and stops at unresolved selections or approvals. There is no general-purpose planner or command interpreter.
 
 | Layer | Responsibility |
 |---|---|

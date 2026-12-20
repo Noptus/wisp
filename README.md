@@ -10,9 +10,9 @@ This is an early Apple silicon build. Speech recognition, command matching and o
 
 Use an Apple silicon Mac with macOS 14 or later, a microphone, and Swift 6.2 or newer. [Apple’s Command Line Tools](https://developer.apple.com/documentation/xcode/installing-the-command-line-tools) are enough if they include that Swift version. If you have an older SDK, check that it supports your target OS.
 
-1. Open Terminal in the project folder containing `Package.swift`.
-2. Read the [model licenses](Resources/ThirdParty.md). The default setup downloads approximately 707 MB of speech weights from Hugging Face, in addition to the build dependencies.
-3. Run the installer while connected to the internet.
+Before installing, read the [model licenses](Resources/ThirdParty.md). Setup downloads approximately 707 MB of speech weights from Hugging Face in addition to the build dependencies.
+
+Double-click **Install.command** in Finder while connected to the internet. To install from Terminal, open the project directory containing `Package.swift` and run the installer.
 
 ```sh
 scripts/install.sh
@@ -20,7 +20,7 @@ scripts/install.sh
 
 The installer builds a release app, verifies speech files, installs to `~/Applications/WhisperMouse.app` and launches it. To update, quit WhisperMouse from its menu and rerun the installer. To launch again, double-click the app or run `open "$HOME/Applications/WhisperMouse.app"`. Look for the circular waveform in the menu bar.
 
-For more recognition help, install [uv](https://docs.astral.sh/uv/getting-started/installation/) and run `scripts/speech.sh`. This adds Qwen3-ASR 1.7B to a separate local Python environment and verifies 2.46 GB of 8-bit MLX weights. On the next launch, **Models → Recheck unclear speech on the GPU** controls this extra pass. The primary models can start listening while Qwen warms. Use **Start → Practice** to test your microphone and **Correct…** to save an exact correction.
+For more recognition help, install [uv](https://docs.astral.sh/uv/getting-started/installation/) and run `scripts/speech.sh`. This adds Qwen3-ASR 1.7B to a separate local Python environment and verifies 2.46 GB of 8-bit MLX weights. On the next launch, **Models → Recheck unclear speech on the GPU** controls this extra pass. The primary models can start listening while Qwen warms. Use **Start → Practice → Short command drill** to test 15 prompts on your microphone. **Correct…** fills in a missed phrase for you to review and save. Under **Shortcuts**, save spellings for names in dictated text and searches.
 
 ## First minute
 
@@ -45,6 +45,10 @@ For wrong words, missed numbers or a slow microphone, see [speech troubleshootin
 Names and numbered badges use macOS Accessibility. The grid works without a vision model. For labels missed by Accessibility, allow **Screen & System Audio Recording** for WhisperMouse and enable **Apple Vision** under **Models**.
 
 For unlabeled icons, install [uv](https://docs.astral.sh/uv/getting-started/installation/) and run `scripts/vision.sh`. This adds a private Python environment and the optional UI-Venus 2B model, about 2.5 GB of weights. Enable UI-Venus under **Models**. The first request loads the model. Check each highlighted point before confirming.
+
+## What the tests show
+
+The [local measurements](docs/benchmarks.md) include six English synthesis voices, stressed audio, a French synthesizer reading English, visual targeting and randomized WebKit controls. The results vary substantially by voice. Use the short command drill before trusting a new microphone or accent. The emergency shortcut remains available even if a model is busy.
 
 ## Limits
 

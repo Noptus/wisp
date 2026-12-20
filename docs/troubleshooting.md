@@ -32,7 +32,7 @@ To isolate microphone startup and delivery lag, run `scripts/live-test.sh --mic-
 
 After the base [installation](../README.md#install-from-source), quit WhisperMouse, install [uv](https://docs.astral.sh/uv/getting-started/installation/) and run `scripts/speech.sh` from the project folder. Reopen WhisperMouse. Under **Models**, enable **Use TDT v3 for final commands** and **Recheck unclear speech on the GPU**. Wait for **Qwen3-ASR ready**. **GPU speech idle** can appear between sessions. If the status says **GPU speech unavailable**, Parakeet still works. Rerun the speech script with internet access to repair the optional installation.
 
-Qwen can recheck captured speech when Parakeet returns an empty or unrecognized command. A missing first word or a wrong but valid command can still slip through. In live use, a recheck can stop motion, pause listening, adjust active speed, switch precision, toggle playback, change overlays or pick a grid cell. Practice can display a wider range of corrections. A corrected “Click” or badge number in practice will need a primary recognition or a saved matching shortcut to activate a control in live use.
+Qwen can recheck captured speech when Parakeet returns an empty or unrecognized command. A missing first word or a wrong but valid command can still slip through. In live use, a recheck can stop motion, pause listening, adjust active speed, switch precision, toggle playback, change overlays or pick a grid cell. Practice shows extra suggestions without treating them as successful commands. A corrected “Click” or badge number in practice will need a primary recognition or a saved matching shortcut to activate a control in live use.
 
 ## The microphone never starts
 

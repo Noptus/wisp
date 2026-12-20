@@ -50,7 +50,7 @@ A numbered badge selects a control. A grid number only moves the pointer. A clic
 
 Try “Open the second result”, then “Go back”. Wait for the list to reappear and say “No, the other one”. If more than one alternative remains, pick a badge by number. If you meant a neighbor in the list, try “The one below”.
 
-Switching apps dismisses the active selection and cancels pending confirmations. Return to the same window within two minutes to try a follow-up. WhisperMouse looks for the earlier controls again using their labels, roles and positions. If names changed or a new window opened, use “Show links” to start over. Visual suggestions are excluded from this history.
+During continuous movement a relative selection stops the motor first. Repeat the selection while stationary. Switching apps dismisses the active selection and cancels pending confirmations. Return to the same window within two minutes to try a follow-up. WhisperMouse looks for the earlier controls again using their labels, roles and positions. If names changed or a new window opened, use “Show links” to start over. Visual suggestions are excluded from this history.
 
 ## Browsing, text and apps
 
@@ -64,7 +64,7 @@ Switching apps dismisses the active selection and cancels pending confirmations.
 | Work with selections | “Select all”, “Copy”. In Finder, “Select the three most recent PDFs” selects up to three PDFs from Downloads by modification date. “Show me their information” sends Get Info. |
 | Arrange windows | “Put this window on the left”, “Move window right”, “Center window”, “Maximize this window”, “Open Preview on the right”, “Switch applications”. Some windows restrict resizing. Preview may need a document open before it has a window to move. |
 
-Text entry uses the command normalizer. Expect lowercase text and changes to punctuation and accents. Keep confidential information out of dictated text and saved phrases.
+Direct dictation and searches preserve recognized capitalization and accents when the prefix is clear. A final period is removed. “Type coffee and then click” inserts those words as text. In **Shortcuts → Spelling in searches and dictated text**, map “whisper mouse” to “WhisperMouse” to preserve a name. The replacement is applied after classifying the command. It cannot add actions. Keep confidential information out of dictated text and saved phrases.
 
 ## Personal shortcuts
 
