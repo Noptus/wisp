@@ -1,0 +1,54 @@
+* { box-sizing: border-box }
+:root { color-scheme: light; --paper: #f9f8f3; --ink: #172f36; --muted: #53686e; --card: white; --edge: #d3dddb; --link: #005ea6; --accent: #006c5f }
+:root[data-theme=dark] { color-scheme: dark; --paper: #151f27; --ink: #f5f2e9; --muted: #b7c8ce; --card: #1d2c37; --edge: #394e5b; --link: #83caff; --accent: #8ddec8 }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.5 system-ui }
+header, footer, form, nav, .tools, .row, .result { display: flex; align-items: center; gap: .7rem }
+header, footer { padding: .8rem 5%; justify-content: space-between; background: var(--card); border-bottom: 1px solid var(--edge) }
+strong, small { display: block }
+strong { font: bold 22px Georgia, serif }
+small { font-size: .6rem; letter-spacing: .16em; color: var(--accent) }
+main { width: min(90%, 1030px); margin: 2rem auto 7rem }
+h1 { margin: 0 0 1rem; font: bold clamp(1.75rem,4vw,2.7rem) Georgia, serif }
+h2 { font-size: 1rem; margin: 1.5rem 0 .7rem }
+form, .track { width: 100% }
+button, input, dialog, .result, .scroll { font: inherit; border: 1px solid var(--edge); color: inherit; background: var(--card); border-radius: .65rem }
+button, input { padding: .5rem .85rem }
+input { flex: 1; min-width: 0 }
+button, summary { cursor: pointer; font-weight: 500; font-size: .95rem }
+button:hover:not(:disabled), .selected { color: var(--accent); border-color: var(--accent) }
+button:disabled { cursor: default; opacity: .48 }
+button.blue { background: #1868d9; color: white; padding-inline: 1.8rem; border-color: transparent }
+button.blue:hover:not(:disabled) { color: white; background: #064ab2 }
+a, summary { color: var(--link); text-underline-offset: .15rem }
+.columns { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(300px, 1fr); gap: 5% }
+.result { padding: 1.2rem; margin-bottom: .8rem; justify-content: space-between }
+.result a { display: block; font-size: 1.1rem; font-weight: 650; flex: 1 }
+.result a + button { min-width: 76px }
+#results.compact .result { padding: .35rem 1rem }
+#menu { flex: 1 }
+#submenu { margin-left: .5rem }
+#pin { font-size: 16px; line-height: 1; padding: 3px 4px }
+.row { margin: .8rem 0 }
+.track { background: var(--edge); border-radius: .7rem }
+#slider { position: relative; left: 0; min-width: 84px }
+#slider.moving { animation: slide 2.4s linear infinite alternate }
+#slider.shift { left: calc(100% - 84px) }
+@keyframes slide { to { left: calc(100% - 84px) } }
+canvas { display: block; width: 100%; cursor: crosshair }
+.scroll { height: 7rem; overflow: auto; padding: .6rem 1rem }
+.scroll p { margin: .2rem 0; border-bottom: 1px solid var(--edge) }
+footer { position: fixed; bottom: 0; width: 100%; border-top: 1px solid var(--edge); color: var(--muted); font: .9rem ui-monospace, monospace }
+output { color: var(--accent); font-weight: bold }
+dialog { max-width: min(90vw, 410px); padding: 1.6rem }
+dialog h2 { margin-top: 0 }
+dialog::backdrop { background: #06172188 }
+article { max-width: 42rem; margin: 0 auto; font-size: 1.2rem; line-height: 1.75 }
+article h1 { margin-top: 1.5rem }
+article h2 { font-size: 1.5rem }
+.tail { height: 90vh }
+@media (max-width: 760px) {
+  header { flex-wrap: wrap }
+  .columns { display: block }
+  .result { padding: .8rem }
+  .result a { font-size: 1rem }
+}

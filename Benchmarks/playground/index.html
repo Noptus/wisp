@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; form-action 'none'; base-uri 'none'">
+  <title>Field Notes — WhisperMouse practice</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="page.js"></script>
+</head>
+<body>
+  <header>
+    <div><strong>Field Notes</strong><small>WHISPERMOUSE PRACTICE</small></div>
+    <nav>
+      <button id="theme">Theme</button>
+      <button id="shuffle">Shuffle</button>
+      <button id="help">Help</button>
+    </nav>
+  </header>
+  <main>
+    <section id="browse">
+      <h1>Explore ancient Rome</h1>
+      <form autocomplete="off">
+        <input type="search" aria-label="Search" id="query" placeholder="Search the collection" maxlength="80">
+        <button id="search" aria-label="Search button" class="blue">Search</button>
+      </form>
+      <div class="columns">
+        <section>
+          <h2 id="heading">Featured stories</h2>
+          <div id="results"></div>
+        </section>
+        <aside>
+          <h2>Reading tools</h2>
+          <div class="tools">
+            <details id="menu">
+              <summary id="tools">Tools</summary>
+              <details id="submenu">
+                <summary id="filters">Filter by</summary>
+                <button id="oldest">Oldest</button>
+              </details>
+            </details>
+            <button id="pin" title="Pin" aria-label="Pin">☆</button>
+            <button disabled id="unavailable">Unavailable</button>
+          </div>
+          <div class="row"><button id="motion">Start motion</button></div>
+          <div class="track"><button id="slider">Catch</button></div>
+          <h2>Canvas only</h2>
+          <canvas width="600" height="160" aria-label="Shapes"></canvas>
+          <h2>Reading list</h2>
+          <div class="scroll" tabindex="0" role="region" aria-label="Reading list" id="reading"></div>
+        </aside>
+      </div>
+    </section>
+    <article id="story" hidden>
+      <button id="back">Back to collection</button>
+      <h1 id="headline"></h1>
+      <div id="body"></div>
+      <h2>Comments</h2>
+      <p>Which parts of city life still look familiar today?</p>
+      <a id="related" href="#">Related story</a>
+      <div class="tail"></div>
+    </article>
+    <dialog aria-labelledby="tips">
+      <h2 id="tips">Practice tasks</h2>
+      <p>Try the search bar, the second result, and the two Play buttons. Use the grid for a colored shape.</p>
+      <p>Search and playback stay on this page. The footer names the latest control you activated.</p>
+      <button id="close" class="blue">Close</button>
+    </dialog>
+  </main>
+  <footer>
+    <span id="seed"></span>
+    <output id="event" aria-live="polite">Ready</output>
+  </footer>
+</body>
+</html>
