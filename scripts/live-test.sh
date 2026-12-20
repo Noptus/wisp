@@ -16,7 +16,7 @@ trap 'rm -rf "$temp"' EXIT
 : > "$temp/err"
 status=0
 open -n -W --stdout "$temp/out" --stderr "$temp/err" \
-    "$HOME/Applications/WhisperMouse.app" --args "$1" || status=$?
+    "$HOME/Applications/WhisperMouse.app" --args "$@" || status=$?
 mv "$temp/out" "$out"
 mv "$temp/err" "$out.err"
 cat "$out"

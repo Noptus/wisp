@@ -72,7 +72,8 @@ struct PracticeRun {
   /// Skips count toward progress. Timing covers all measured attempts, including misses.
   var summary: String {
     var parts = [
-      "\(matched)/\(rows.count) matched", "\(rows.filter(\.skipped).count) skipped", falseStartSummary,
+      "\(matched)/\(rows.count) matched", "\(rows.filter(\.skipped).count) skipped",
+      falseStartSummary,
     ]
     let times = rows.compactMap(\.elapsedMS).sorted()
     if let worst = times.last {

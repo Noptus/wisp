@@ -613,11 +613,14 @@ import SwiftUI
         engine.partial(partial)
       }
     }
-    if state == "Starting microphone" || (now() > messageUntil && engine.pending == nil && !engine.running) {
+    if state == "Starting microphone"
+      || (now() > messageUntil && engine.pending == nil && !engine.running)
+    {
       state = practice ? "Practice" : "Listening"
       detail = ""
     }
-    if now() > messageUntil && !partial.isEmpty && !engine.running && prefs.bool(forKey: "transcript")
+    if now() > messageUntil && !partial.isEmpty && !engine.running
+      && prefs.bool(forKey: "transcript")
       && engine.pending == nil
     {
       detail = partial

@@ -214,5 +214,10 @@ private struct LabReceipt {
       }
       report("ScreenCaptureKit isolated window", capture)
     }
+    fflush(stdout)
+    if args.contains("--controls") {
+      let folder = args.count == 3 ? URL(fileURLWithPath: args[2], isDirectory: true) : nil
+      try await ControlLab(window).run(clips: folder)
+    }
   }
 }

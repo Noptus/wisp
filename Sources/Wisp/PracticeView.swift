@@ -60,7 +60,8 @@ struct PracticeView: View {
         let lastID = run.rows.last?.id
         Button("That was noise") { test.rejectNoise(lastID: lastID) }
           .disabled(!run.canRejectNoise || test.pendingPermission)
-          .help("Remove the last answer from the report, count a false start and retry that prompt.")
+          .help(
+            "Remove the last answer from the report, count a false start and retry that prompt.")
         if !run.complete {
           Button("Mark missed", action: test.skip).disabled(!test.active || test.review)
         }
