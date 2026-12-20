@@ -1,6 +1,6 @@
 # Test the local command planner
 
-Choose **Test 50 browser tasks…** in the WhisperMouse menu to see how a local model would interpret written requests. The benchmark is a **dry run**. It uses no microphone or screen capture, opens no sites and sends no desktop input. For spoken commands, use the separate [50-command microphone test](troubleshooting.md#the-50-command-test).
+Choose **Test 50 browser tasks…** in the WhisperMouse menu to see how a local model would interpret written requests. The initial planner test is a **dry run**. Select [Browser test](#browser-test) separately to execute matching plans in a private browser. The planner and browser tests need no microphone, screen capture or desktop input. For spoken commands, use the separate [50-command microphone test](troubleshooting.md#the-50-command-test).
 
 ## Install just the test window
 
@@ -8,7 +8,7 @@ Run `scripts/install-tasks.sh` to install **Wisp Tasks.app** under `~/Applicatio
 
 ## Choose a model
 
-- **Apple** uses the on-device system model when the build includes Foundation Models and macOS 26 or later reports it available. If the picker says **Apple (unavailable)**, you can use MLX.
+- **Apple** uses the on-device system model when the build includes Foundation Models and macOS 26 or later reports it available. If the picker says **Apple (unavailable)**, you can use MLX. The [Apple integration guide](apple-model.md) links to the technical overview and explains how to identify your model with Wisp’s `--model-info` option.
 - **MLX** uses Qwen3-1.7B in 4-bit precision. This is a separate text model from Qwen3-ASR, the optional speech recognizer. Installing one does not install the other.
 
 To add MLX after [installing WhisperMouse](../README.md#install-from-source), install [uv](https://docs.astral.sh/uv/getting-started/installation/) and run this from the project directory while online.
@@ -34,6 +34,36 @@ The [installer](../scripts/planner.sh) sets up Python 3.12 and MLX LM 0.32.2 in 
 | **Careful** | The Direct instructions plus examples and guidance on keeping search terms and requested steps in order. |
 
 Each model sees the [prompt](../Sources/Wisp/LocalPlanner.swift) and the current phrase. The expected answer, category, browser contents and desktop state stay outside the prompt.
+
+## Browser test
+
+1. Open **Wisp Tasks** and click **Browser test**. It replaces the automatically started single planner run. For a different configuration, click **Stop** in the planner window, choose your model, prompt and phrase set, then click **Browser test**. Close the browser window to return to the planner. The [Test Browser.command](../Test%20Browser.command) shortcut goes straight to the first half with Guided and the available default model.
+2. Watch each task in a private WebKit window. Expand a result to inspect the requested and actual steps, the observed effect and timings. **Stop** or Escape cancels the active run. **Run again** restarts a local run. **Show report** reveals the completed Markdown report.
+3. For an optional live check, choose **Public sites…** in the planner and review the six fixed checks. Confirm with **Run checks**. The public set always uses rows 1, 5, 8, 9, 25 and 40, regardless of the phrase range. It uses the chosen model and prompt. Wisp visits the Wikipedia and GitHub homepages, labels Wikipedia links and sends these searches.
+
+| Destination | Query |
+|---|---|
+| YouTube | the roman empire |
+| Google | how to photograph the northern lights |
+| Wikipedia | the antikythera mechanism |
+| GitHub | offline trail maps |
+
+Only an exact plan that passes validation and a separate [route check](../Sources/Wisp/BrowserOracle.swift) may run. The correct answer is withheld from the model. A rejected or different plan for a browser request counts as a miss. No-action trials report refusals, validation blocks or errors separately. Desktop trials are skipped. The denominator is 42 browser tasks per half or 84 for both halves.
+
+**Local pages.** The app serves sample documents directly from memory with the `wisp-test` scheme. No server listens. Each task starts with fresh documents and any necessary history or neighboring tabs. Checks include exact queries, the selected tab, reloads, changed zoom, scroll offsets, visible labels and the watch-page ID after a numbered link is clicked. These pages use the same sample results for different queries. The test stops at the watch page without media playback. Full screen expands the web view inside the test window. Badges use the document layout. The test does not measure microphone recognition, OS-level full screen, the user's browser profile or native Accessibility dispatch.
+
+**Public pages.** Only the six listed tasks can run. Wisp checks the final URL and hit-tests visible results. It allows known canonical redirects such as a Wikipedia article title dropping an initial “the”. The main frame accepts HTTPS GET navigation to the test host and the GitHub homepage alias. Pages can load external resources. Wisp neither signs in nor responds to consent dialogs. Site changes, network problems and blocked redirects can cause failures. Public pages are closed automatically.
+
+Run the same tests from Terminal in a logged-in graphical session. The last line below opts into contacting the listed sites. Remove `--quit-after` to leave the window open. The CLI prints JSON rows, a summary and a report path. A completed run can include failures. Inspect each status for automation.
+
+```sh
+wisp="$HOME/Applications/Wisp Tasks.app/Contents/MacOS/WhisperMouse"
+"$wisp" --browser-test apple guided 2 local --quit-after
+"$wisp" --browser-test mlx guided 2 local --quit-after
+"$wisp" --browser-test apple guided 2 public --quit-after
+```
+
+To compare complete browser logs, redirect each CLI run to its own file and run `python3 scripts/browser-report.py first.log second.log`. The script rejects partial logs, unexpected dispatch, duplicate rows and changes to the task file. The report path in CLI output may identify your account. Keep raw logs private.
 
 ## Read the score
 

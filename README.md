@@ -64,7 +64,9 @@ For a record of what worked, choose **50-command test…** from the waveform men
 
 For the test window alone, run `scripts/install-tasks.sh` and open **Wisp Tasks** in your Applications folder. This leaves an existing voice installation untouched.
 
-Choose **Test 50 browser tasks…** in the menu bar, or open **Test 50.command** after installation. The app starts the first 50 written tasks automatically. **Compare all** runs the selected set against every installed model and prompt. You can also choose the second 50 or all 100. Review errors and exact ordered actions for each task. The [planner test](docs/planner.md) never opens a website, controls your Mac or listens to the microphone.
+Choose **Test 50 browser tasks…** in the menu bar, or open **Test 50.command** after installation. The app starts the first 50 written tasks automatically. **Compare all** runs the selected set against every installed model and prompt. You can also choose the second 50 or all 100. Review errors and exact ordered actions for each task. The [planner test](docs/planner.md) scores ordered steps without executing them.
+
+**Try it in a browser.** Choose **Browser test** in Wisp Tasks or open [Test Browser.command](Test%20Browser.command) for one click with the first 50 phrases. Follow each task in a private WebKit window using local sample pages. **Public sites…** separately offers six live checks on YouTube, Google, Wikipedia and GitHub. It shows the exact queries before going online. See the [browser instructions](docs/planner.md#browser-test), [measurements](docs/benchmarks.md#live-browser-checks) and [Apple model guide](docs/apple-model.md).
 
 Try “Search YouTube for the Roman Empire” and say “Confirm action” after checking the query. Standard commands stay on the native path. For a request the grammar misses, a local model can suggest a sequence for review. Choose **Settings → Start → Local planner** to change models or turn suggestions off. The optional [Qwen3 planner](docs/planner.md#choose-a-model) has its own installer.
 

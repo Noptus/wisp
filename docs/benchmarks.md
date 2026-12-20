@@ -42,6 +42,38 @@ The installed test window ran **Compare all** through all six combinations, 300 
 
 During the comparison, 153 roughly one-second samples of the window process and its immediate children reached a combined 1,374.5 MiB of resident memory during MLX inference. Sampling began after the first run started. It excludes the separate Apple model service and does not isolate GPU memory. The test stopped the Python worker at completion.
 
+## Live browser checks
+
+On 20 December 2026 the installed **Wisp Tasks 0.1.4** ran the [browser benchmark](planner.md#browser-test) with Guided on the M4 Mac mini. Both models generated fresh proposals for the same fixed phrases. An independent reference check withheld wrong plans before any dispatch. Scores include planning failures. Each full run evaluated 84 browser tasks and eight no-action prompts, skipping eight desktop tasks. The app checked each step in a visible WebKit window.
+
+| Local sample pages | Browser states verified | Correct refusals | Withheld browser plans | Failed after dispatch |
+|---|---:|---:|---:|---:|
+| [AFM 3 Core Advanced](../Benchmarks/results/browser/apple-guided.jsonl) | 82/84 (97.6%) | 7/8 | 2 | 0 |
+| [Qwen3 1.7B MLX](../Benchmarks/results/browser/mlx-guided.jsonl) | 71/84 (84.5%) | 0/8 | 13 | 0 |
+
+Apple omitted the jump to the bottom on task 45 and proposed an extra search on task 86. On the negative tests, Swift caught one reported-speech proposal from Apple and four unsafe proposals from Qwen. Qwen returned unusable output on the other four. No negative test dispatched an action. This benchmark always withholds negative cases, so that last figure cannot estimate a real user's false activation rate.
+
+| Model and measurement | Samples | p50 | p95 | Worst |
+|---|---:|---:|---:|---:|
+| Apple planning | 84 | 533.3 ms | 737.0 ms | 986.0 ms |
+| Apple execution and verification | 82 | 88.7 ms | 194.8 ms | 251.2 ms |
+| Apple combined | 82 | 660.8 ms | 876.4 ms | 1,036.0 ms |
+| Qwen planning | 84 | 281.9 ms | 336.0 ms | 2,068.8 ms |
+| Qwen execution and verification | 71 | 59.1 ms | 178.6 ms | 248.1 ms |
+| Qwen combined | 71 | 365.5 ms | 494.2 ms | 2,083.5 ms |
+
+Times use nearest-rank percentiles. Planning includes validation and the first call can include startup. Combined times sum planning and browser execution per attempted task. The two models attempted different subsets, so execution and combined times have different case mixes. They exclude fixture setup, pauses between tasks, speech, human approval and macOS Accessibility actions. Video trials check the chosen sample watch page without playback. Full screen expands the browser inside its own window. A pass in this controlled environment cannot establish performance in an arbitrary browser.
+
+The [six public checks](../Benchmarks/results/browser/public-apple-guided.md) used the **Public sites…** button and Apple Guided. All six plans matched. Five outcomes passed. The YouTube search field showed “the roman empire” with matching video results. Wikipedia showed 10 numbered links and loaded the Antikythera mechanism article. GitHub loaded both the repository results and the homepage. Wisp stopped at Google's consent redirect. No consent was given. Combined time including network loads and the blocked redirect was 1,014.2 ms at p50 and 4,227.9 ms at p95 and worst. YouTube took 511.2 ms to plan and 1,620.0 ms to navigate and verify.
+
+During development, the first local checker looked for a heading in the wrong container. The corrected checker requires a visible header and result cards. The first public run also flagged Wikipedia's canonical title dropping the initial article. The revised check requires a matching path and visible heading for this redirect. The public cases and local fixture were used during development. Treat these numbers as regression results.
+
+Recompute the local table from the synthetic rows, without using a model or the network.
+
+```sh
+python3 scripts/browser-report.py Benchmarks/results/browser/*.jsonl
+```
+
 ## Choosing the primary decoder
 
 | Primary recognition | Exact plans | Wrong nonempty | Background activations |
