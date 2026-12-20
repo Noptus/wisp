@@ -2,6 +2,10 @@
 
 Choose **Test 50 browser tasks…** in the WhisperMouse menu to see how a local model would interpret written requests. The benchmark is a **dry run**. It uses no microphone or screen capture, opens no sites and sends no desktop input. For spoken commands, use the separate [50-command microphone test](troubleshooting.md#the-50-command-test).
 
+## Install just the test window
+
+Run `scripts/install-tasks.sh` to install **Wisp Tasks.app** under `~/Applications`. Open the app to start a 50-task test immediately. This separate launcher leaves any existing WhisperMouse installation and its permissions alone. It uses the same local planner and reports as the main app. No speech models or microphone permissions are needed. For the terminal examples below, substitute `$HOME/Applications/Wisp Tasks.app/Contents/MacOS/WhisperMouse` for the executable path.
+
 ## Choose a model
 
 - **Apple** uses the on-device system model when the build includes Foundation Models and macOS 26 or later reports it available. If the picker says **Apple (unavailable)**, you can use MLX.
@@ -17,14 +21,15 @@ The [installer](../scripts/planner.sh) sets up Python 3.12 and MLX LM 0.32.2 in 
 
 ## Compare runs
 
-1. Choose **Test 50 browser tasks…** for a one-click run with the available default model. The initial run uses **Guided** and **1–50**. If the selected model is unavailable, choose an installed model and click **Start test**.
-2. Select **Failures only** to inspect mismatches. Each row shows the phrase, expected and actual steps, and elapsed time. **Stop** cancels the run. **Show report** reveals a completed report in Finder.
-3. Keep the same **Prompt** and **Test phrases**, change **Model**, and click **Start test**. Each completed run gets a separate report. To compare prompts, keep the same model and change only **Prompt**.
-4. Repeat with **51–100** to check different wording. **All 100** combines both sets.
+1. Choose **Test 50 browser tasks…** for a one-click run with the available default model. You can also open **Test 50.command** in Finder after installation. The initial run uses **Guided** and **1–50**. If the selected model is unavailable, choose an installed model and click **Start test**.
+2. Click **Compare all** for a full comparison on the current phrase set. It replaces a single run, tests each available model and prompt in sequence, then ranks complete runs by exact matches. Select a column to sort by timing or accuracy. Use **Review** for individual answers and **All runs** to return.
+3. Select **Failures only** to inspect mismatches. Each row shows the phrase, expected and actual steps, and elapsed time. **Stop** cancels the run. **Show report** reveals a completed report in Finder.
+4. Keep the same **Prompt** and **Test phrases**, change **Model**, and click **Start test**. Each completed run gets a separate report. To compare prompts, keep the same model and change only **Prompt**.
+5. Repeat with **51–100** to check different wording. **All 100** combines both sets.
 
 | Prompt | What the model receives |
 |---|---|
-| **Guided** | Swift rules use words in the phrase to narrow the available operations. The model still chooses their order, extracts queries and fills in video numbers. This score reflects the rules and model working together. |
+| **Guided** | Swift extracts candidate operations, literal topic spans and numeric choices. It groups alternatives by where their cues occur. The model selects an ordered subset. Apple uses a constrained schema. Qwen3 selects letter codes for the same menu so it need not reproduce each argument. This score measures the rules and model together. |
 | **Direct** | The full set of operations and output format. |
 | **Careful** | The Direct instructions plus examples and guidance on keeping search terms and requested steps in order. |
 
@@ -34,13 +39,15 @@ Each model sees the [prompt](../Sources/Wisp/LocalPlanner.swift) and the current
 
 [The test file](../Benchmarks/tasks.tsv) contains 100 fixed phrases. Each half has 42 browser tasks, four desktop tasks and four requests that should produce no action. Each half includes 14 single-step, 25 two-step and seven three-step requests. The browser tasks include searches, numbered videos, comparisons across two sites, overlays, navigation and reading controls.
 
-A pass requires the entire ordered array to match after [Swift validation](../Sources/Wisp/TaskPlan.swift). A proposal can have up to four distinct steps. The validator checks allowed operations, their order and evidence in the request. Search terms must come from the normalized request. For example, the expected answer to “search youtube for the roman empire” is `["search:youtube:the roman empire"]`. Dropping “the” fails the comparison.
+A pass requires the entire ordered array to match after [Swift validation](../Sources/Wisp/TaskPlan.swift). Nonempty answers must compile to native routes. An exact match does not establish that a site loaded or a click succeeded. A proposal can have up to four distinct steps. The validator checks allowed operations, their order and evidence in the request. Search terms must come from the normalized request. For example, the expected answer to “search youtube for the roman empire” is `["search:youtube:the roman empire"]`. Dropping “the” fails the comparison.
 
 - **Refusal** means an empty array, `[]`. A valid nonempty plan on a refusal case counts as a false activation, even though the benchmark never executes it.
 - **Invalid** means Swift rejected the proposal. **Error** means inference or decoding failed. Both count as failures, including on refusal cases. Three errors at the start stop the run.
 - **p50, p95 and max** summarize available times in milliseconds, including failures. The first request can include model loading. These timings cover planning and validation. They exclude speech recognition, desktop actions and visible responses.
 
 Completed tests save private Markdown reports under `~/Library/Application Support/WhisperMouse/TaskTests/`. Each report includes the model, prompt, phrase range, category totals and individual answers. You can delete reports from Finder.
+
+See [measured results and failure analysis](benchmarks.md#written-browser-and-desktop-tasks) for the development Mac.
 
 ## Terminal
 
@@ -82,7 +89,7 @@ python3 scripts/task-report.py --common .bench/tasks/apple.log .bench/tasks/mlx.
 
 ## Explicit execution
 
-**Only `--text` accepts `--execute`.** Adding that flag after the prompt explicitly authorizes one real action. The command can open Calculator or send a single search to YouTube, Google, GitHub or Wikipedia. The same app must be in front when dispatch begins, and planning must finish in under 12 seconds. Multi-step plans, arbitrary URLs, keyboard input, clicks and shell commands cannot run through this option.
+**Only `--text` accepts `--execute`.** Adding that flag after the prompt explicitly authorizes one real action. The command can open Calculator or send a single search to YouTube, Google, GitHub or Wikipedia. The single action must agree with the native command check, the same app must be in front when dispatch begins, and planning must finish in under 12 seconds. Multi-step plans, arbitrary URLs, keyboard input, clicks and shell commands cannot run through this option.
 
 ```sh
 printf '%s\n' 'Open Calculator' | "$wisp" --text apple careful --execute

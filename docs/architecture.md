@@ -25,7 +25,9 @@ A recheck may stop or pause, adjust active movement speed, toggle media playback
 
 ## Routing and execution
 
-[Intent.swift](../Sources/Wisp/Intent.swift) normalizes a command, handles reserved phrases and expands an exact saved alias once. The grammar produces an array of typed `Action` values. User spellings are applied to a single typed text payload only after routing. It rejects unsupported steps or plans longer than four actions. The engine executes sequentially and stops at unresolved selections or approvals. There is no general-purpose planner or command interpreter.
+[Intent.swift](../Sources/Wisp/Intent.swift) normalizes a command, handles reserved phrases and expands an exact saved alias once. The grammar produces an array of typed `Action` values. User spellings are applied to a single typed text payload only after routing. It rejects unsupported steps or plans longer than four actions. The engine executes sequentially and stops at unresolved selections or approvals. A final command that misses this grammar may enter the local planner if a compatible model is available. Interrupts, explicit actions and saved commands do not wait for inference.
+
+[ToolPalette.swift](../Sources/Wisp/ToolPalette.swift) extracts candidate actions, literal query spans and ordering cues from the request. [LocalPlanner.swift](../Sources/Wisp/LocalPlanner.swift) uses an on-device Foundation Models session or an optional MLX worker. [TaskPlan.swift](../Sources/Wisp/TaskPlan.swift) checks allowed operations, bounded arguments and evidence in the request. [ReviewedPlan.swift](../Sources/Wisp/ReviewedPlan.swift) translates to existing native routes. The speaker must approve the displayed proposal in the original window. A new utterance during planning cancels the worker and changes the generation. The [benchmark](planner.md) uses the validator and route compiler without dispatching the result.
 
 | Layer | Responsibility |
 |---|---|
@@ -39,10 +41,10 @@ The index can answer repeated queries for up to 1.6 seconds while the app, windo
 
 ## Multi-step commands
 
-[Goals.swift](../Sources/Wisp/Goals.swift) recognizes complete phrases before the parser splits generic sequences at “and”. A malformed goal returns no actions. Each accepted goal is a single typed action outside the repeat list. [GoalRoute.swift](../Sources/Wisp/GoalRoute.swift) expands it into at most four steps. The engine tracks command generation and foreground process across steps. [GoalCheck.swift](../Sources/Wisp/GoalCheck.swift) polls read-only conditions with bounded backoff, discarding cancelled or late observations. A failed check ends the route without retrying an input event.
+[Goals.swift](../Sources/Wisp/Goals.swift) recognizes complete phrases before the parser splits generic sequences at “and”. A malformed goal yields no native steps. A local proposal, if available, requires fresh confirmation. Each accepted goal is a single typed action outside the repeat list. [GoalRoute.swift](../Sources/Wisp/GoalRoute.swift) expands it into at most four steps. The engine tracks command generation and foreground process across steps. [GoalCheck.swift](../Sources/Wisp/GoalCheck.swift) polls read-only conditions with bounded backoff, discarding cancelled or late observations. A failed check ends the route without retrying an input event.
 
 - **Windows and files** · Pin the active window after launching each app, then check its position and width after tiling. Before Get Info, match Finder’s selected file URLs against the requested PDFs.
-- **Browsing** · Use the foreground supported browser or launch Safari. The overlay step checks the active document host. A site search requires approval in the original window before opening an HTTPS URL with an encoded query. The query stays data throughout.
+- **Browsing** · Use the foreground supported browser, its supported system default or Safari. The app checks the browser signature and allows only known HTTPS destinations on this path. The overlay step checks the active document host, requested path or topic, and window identity. It adopts the browser scene before displaying numbered targets. A site search requires approval in the original window before opening an HTTPS URL with an encoded query. The query stays data throughout.
 - **YouTube** · [VideoResults.swift](../Sources/Wisp/VideoResults.swift) checks the page URL and query, filters visible Accessibility links by role, label, size and direct watch URL, sorts by screen position and deduplicates video IDs. The requested position must yield the same URL on two observations. Before clicking once, the engine rechecks the window, page, target and destination. This path does not substitute an OCR or vision guess.
 
 ## Practice results

@@ -69,9 +69,15 @@ Speak a complete phrase in one turn. If you like to pause between clauses, keep 
 | “Show me the three most recent PDFs in Downloads” | Opens Downloads in Finder and selects the requested number by modification date. Use one through ten. |
 | “Show me information about the three most recent PDFs in Downloads” | Also sends Get Info if Finder exposes the exact selection. |
 
-**Before a site search**, check the displayed site, query and any requested video number. Say “Confirm action” in the same window within 12 seconds or “Cancel”. One approval covers the search and requested video. The browser sends the query to the site. These site commands use the supported browser in front, falling back to Safari. Keep queries short, up to 120 normalized characters. Sensitive phrases, long digit sequences and extra action clauses can be rejected.
+**Before a site search**, check the displayed site, query and any requested video number. Say “Confirm action” in the same window within 12 seconds or “Cancel”. One approval covers the search and requested video. The browser sends the query to the site. These site commands use the supported browser in front, including Comet, then the supported default browser or Safari. Keep queries short, up to 120 normalized characters. Sensitive phrases, long digit sequences and extra action clauses can be rejected.
 
 The combined YouTube command counts visible, labeled links to distinct YouTube watch pages in screen order. It needs the matching search URL and a stable video link exposed by Accessibility. Shorts, duplicates and some promoted links are filtered, so numbering can differ from the page. If the choice matters, leave off the video step and say “Show links” after the results appear.
+
+## Local suggestions
+
+Try “Could you find mechanical keyboard firmware on GitHub?” or “Bring up Notes and put it on the right side of the screen.” If the native commands miss, an available local model may propose a short plan. Check each step and say “Confirm action” within 12 seconds or “Cancel”. A new utterance while the model is working discards the unfinished proposal. The display, window and active browser must still support the proposed actions.
+
+Choose **Settings → Start → Local planner** to select Apple, optional Qwen3 MLX, or Off. Automatic prefers Apple when available. Model requests use final speech only. This feature supports named sites, simple browser navigation, bounded scrolling, overlays, video selection and a small set of apps. Browser policy determines whether an external URL opens in a tab or window. A model cannot submit a form, type arbitrary text or run a shell command. Try the [100 written tasks](planner.md) to compare plans.
 
 ## Browsing, text and apps
 

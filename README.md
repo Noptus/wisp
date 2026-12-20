@@ -46,7 +46,7 @@ For more recognition help, install [uv](https://docs.astral.sh/uv/getting-starte
 
 - “Put Safari and Notes side by side” arranges two resizable windows on the display under the pointer.
 - “Show me information about the three most recent PDFs in Downloads” selects files by modification date and asks Finder for details after verifying the selection.
-- “Search YouTube for Roman history and open the second video” asks for confirmation before sending the query to YouTube. Check the entire request, then say “Confirm action” or “Cancel”. It uses the active supported browser or opens Safari.
+- “Search YouTube for Roman history and open the second video” asks for confirmation before sending the query to YouTube. Check the entire request, then say “Confirm action” or “Cancel”. It uses the active supported browser, including Comet, then your supported default browser or Safari.
 
 The combined YouTube command counts distinct, visible video links exposed by Accessibility. If the page or video can’t be verified, try “Show links” and choose a badge. See [multi-step commands](docs/commands.md#multi-step-commands) for limits and more examples.
 
@@ -59,6 +59,14 @@ For a record of what worked, choose **50-command test…** from the waveform men
 1. Select the microphone and choose **Start & save results**. Wait for **Speak now** before each phrase.
 2. Say the prompt once. If nothing registers, choose **Mark missed** to skip it. If background sound advances the test, choose **That was noise**. **Undo last** lets you retry an answer without counting a false start. After starting, pause or resume with **Right Shift** or **F6** if enabled.
 3. Choose **Review results** or **Show report**. Each answer updates one private Markdown file under `~/Library/Application Support/WhisperMouse/Practice/`. It contains recognized words and timings. No microphone audio is saved. [Learn how to read the report](docs/troubleshooting.md#the-50-command-test).
+
+## Test the local planner
+
+For the test window alone, run `scripts/install-tasks.sh` and open **Wisp Tasks** in your Applications folder. This leaves an existing voice installation untouched.
+
+Choose **Test 50 browser tasks…** in the menu bar, or open **Test 50.command** after installation. The app starts the first 50 written tasks automatically. **Compare all** runs the selected set against every installed model and prompt. You can also choose the second 50 or all 100. Review errors and exact ordered actions for each task. The [planner test](docs/planner.md) never opens a website, controls your Mac or listens to the microphone.
+
+Try “Search YouTube for the Roman Empire” and say “Confirm action” after checking the query. Standard commands stay on the native path. For a request the grammar misses, a local model can suggest a sequence for review. Choose **Settings → Start → Local planner** to change models or turn suggestions off. The optional [Qwen3 planner](docs/planner.md#choose-a-model) has its own installer.
 
 ## Optional visual search
 

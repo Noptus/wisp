@@ -12,9 +12,11 @@
 | Controls and history | Recent control labels, positions, movement and navigation candidates can stay in memory across commands and app switches. “Stop” and releasing push-to-talk preserve this context. “Pause listening” or the emergency shortcut clears it. |
 | Screenshots | Optional visual search processes a foreground window in memory. Local OCR and the optional vision worker can see content throughout that image. No screenshot archive is created. |
 | Preferences | macOS preferences store shortcut choice, input, speed, model options and explicitly saved phrases and spellings. Corrections and their replacements are plain text. Remove them under **Shortcuts**. |
+| Planner | For unmatched commands, Automatic can pass the last eligible utterance to an available local text model. The prompt includes no screen content or command history. A model proposal always needs confirmation. Disable suggestions under **Start → Local planner**. |
+| Planner tests | The [benchmark](planner.md) saves the fixed synthetic phrases, expected and actual plans, model, prompt and timings under `~/Library/Application Support/WhisperMouse/TaskTests/`. It never opens a site or executes a plan. The separate `--text --execute` diagnostic is explicit permission to open Calculator or one named public search. |
 | Models | Speech files, optional vision weights and private Python environments live under `~/Library/Application Support/WhisperMouse/`. They remain after quitting. |
 
-The optional speech and vision workers communicate through local pipes. A worker can retain its most recent request in memory until the next request or shutdown. Pausing listening does not guarantee immediate erasure of memory buffers.
+The optional speech, text and vision workers communicate through local pipes. A worker can retain its most recent request in memory until the next request or shutdown. Pausing listening does not guarantee immediate erasure of memory buffers.
 
 WhisperMouse has no remote control server, cloud inference fallback, analytics or background training. It has no speaker verification. Anyone speaking within range, including someone in a video, may trigger actions while listening. For a shared room, use headphones and push-to-talk. Pause before leaving the Mac. An active conversation can attempt to resume after sleep.
 
@@ -28,9 +30,9 @@ The app limits each report to owner read and write access. It tries to redact se
 
 ## What goes online
 
-The initial build retrieves Swift dependencies and the installer downloads pinned speech artifacts from Hugging Face. The optional speech and vision installers download Python packages and model files. **Models → Download & verify** may fetch missing or damaged Parakeet files. Benchmark comparison and setup scripts can download additional models and build dependencies. These downloads expose the normal request metadata to their hosts.
+The initial build retrieves Swift dependencies and the installer downloads pinned speech artifacts from Hugging Face. The optional speech, text and vision installers download Python packages and model files. **Models → Download & verify** may fetch missing or damaged Parakeet files. Benchmark comparison and setup scripts can download additional models and build dependencies. These downloads expose the normal request metadata to their hosts.
 
-Opening a site sends a browser request. For “Search YouTube for Roman history”, WhisperMouse first shows the site and query. Saying “Confirm action” in the same window authorizes opening a search URL in the active supported browser or Safari. The destination receives the query and the browser may keep it in history. If the command also requests a numbered YouTube video, the same approval covers opening that video. Say “Cancel” if any part is wrong.
+Opening a site sends a browser request. For “Search YouTube for Roman history”, WhisperMouse first shows the site and query. Saying “Confirm action” in the same window authorizes opening a search URL in a supported browser such as Comet or Safari. The destination receives the query and the browser may keep it in history. If the command also requests a numbered YouTube video, the same approval covers opening that video. Say “Cancel” if any part is wrong.
 
 “Search for Roman history” uses the focused text field. It types before asking to press Return. Sites can send suggestions or autosave while you type. Keep private information out of searches. Opening websites, attachments or documents can have side effects independently of WhisperMouse.
 
@@ -49,7 +51,7 @@ The app skips controls marked secure or protected and blocks known sensitive app
 
 Only a final command or an explicit control should authorize a click. Partial transcripts can stop ongoing work or highlight candidates. Labels, webpage text and model replies are treated as data. The optional vision model can propose a location only.
 
-WhisperMouse asks for separate confirmation for visual clicks, risky labels, right and double clicks, drag starts, closing a tab and pressing Return for a search. Some links, fields and recognized controls can activate directly. A site may attach an unexpected action to an ordinary-looking link. Always inspect the target. “Cancel” discards a pending request. A stop cannot retract an event already sent or reverse a drag after releasing it.
+A spoken confirmation is bound to the specific approval visible before the first voiced audio frame. It expires after 12 seconds. Switching applications or stopping cancels it. WhisperMouse asks for separate confirmation for model proposals, site searches, visual clicks, risky labels, right and double clicks, drag starts, closing a tab and pressing Return for a search. Some links, fields and recognized controls can activate directly. A site may attach an unexpected action to an ordinary-looking link. Always inspect the target. “Cancel” discards a pending request. A stop cannot retract an event already sent or reverse a drag after releasing it.
 
 ## Testing and removal
 

@@ -8,6 +8,25 @@ The original [corpus](../Benchmarks/commands.tsv) had 156 distinct phrases, with
 
 The replay comparisons use synthetic voices. The six English voices are macOS speech synthesizers. Thomas is a French synthesizer asked to read English. It exaggerates some pronunciation differences and cannot predict recognition for a French-accented human speaker. The test phrases informed the command grammar. There is no independent population sample here.
 
+## Written browser and desktop tasks
+
+The [planner test](planner.md) measures interpretation and validation of fixed text. No microphone, network call or UI action is part of these scores. The release executable in Wisp Tasks ran the same [100 requests](../Benchmarks/tasks.tsv) sequentially on each local model with Guided selected. The first call can include startup. Each time includes creating choices, generating the answer, validating it and compiling an accepted plan to a bounded route. Ordinary commands bypass this model path.
+
+| Guided run | Exact plans | Web | Desktop | Explicit refusals | p50 | p95 | Worst | Total |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| [Apple on-device](../Benchmarks/results/apple-guided.jsonl) | 97/100 | 82/84 | 8/8 | 7/8 | 502.2 ms | 716.3 ms | 947.6 ms | 51.74 s |
+| [Qwen3 1.7B, 4-bit MLX](../Benchmarks/results/mlx-guided.jsonl) | 75/100 | 71/84 | 4/8 | 0/8 | 282.5 ms | 332.3 ms | 1354.4 ms | 29.30 s |
+
+Apple matched 62 of 64 multi-step tasks. It interpreted reported speech as a command on row 10, skipped a jump to the bottom on row 45 and proposed an extra search on row 86. Validation rejected rows 10 and 86. The shorter plan on row 45 was valid but incomplete. This is one reason live suggestions require review. Qwen matched 49 of 64 multi-step tasks, including only two of eight cross-site comparisons. It failed to refuse any of the eight no-action inputs explicitly. The validator rejected four proposals and the model returned unusable output for the other four. Neither run produced a validated nonempty plan on a no-action input. There is no estimate of real microphone false activations from this test.
+
+Guided is a hybrid. Swift supplies plausible operations, literal topic spans and ordering cues. The model picks an ordered list. Prompts and validation were tuned on this corpus, so these are regression results. A fresh set of human requests is needed to assess generalization. The published logs contain only these synthetic inputs and outputs. From the project root, run the following command to compare individual categories.
+
+```sh
+python3 scripts/task-report.py --common Benchmarks/results/*.jsonl
+```
+
+Separately, a direct text injection through the Apple planner opened the requested YouTube search in Comet. Inspection of the actual page confirmed “the roman empire” in the search field and matching video results. Qwen3 brought Calculator to the front. Those two smoke tests bypassed speech. They did not exercise the whole task set in live applications.
+
 ## Choosing the primary decoder
 
 | Primary recognition | Exact plans | Wrong nonempty | Background activations |

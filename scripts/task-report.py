@@ -93,7 +93,8 @@ def read_log(path):
     result = list(rows.values())
     if footer and footer != (sum(r.passed for r in result), len(result)):
         print(f"{path}: summary disagrees with parsed rows", file=sys.stderr)
-    return result, footer is not None
+    # Published JSONL samples omit the CLI summary and private report path.
+    return result, footer is not None or set(rows) == set(range(1, 101))
 
 
 def line(label, rows):

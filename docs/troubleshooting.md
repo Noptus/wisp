@@ -96,3 +96,9 @@ scripts/models.sh
 - The default build is signed locally and has no distribution notarization. Build trusted source on your Mac. Do not remove quarantine attributes or disable Gatekeeper.
 
 For a reproducible issue, include the macOS and Swift versions, microphone type, whether you used push-to-talk or conversation mode, the expected action, and a short non-sensitive test phrase. Leave personal recordings, screenshots and transcripts out of public reports.
+
+## Testing browser requests
+
+- **Test 50 browser tasks** is a written command benchmark. If a separate window is easier, open **Wisp Tasks.app** after running the [standalone installer](planner.md#install-just-the-test-window). **Compare all** runs each installed model with the three prompts. The per-task reports stay in the local TaskTests folder.
+- **A site search appears to do nothing**. Wait for the approval and check its destination and query. Then say “Confirm action” in a separate utterance within 12 seconds, in the same window. With push-to-talk, press the shortcut again for that second utterance. Comet is supported. A browser can open the URL in a new tab or window according to its preferences.
+- **The model suggests the wrong operation**. Say “Cancel” and issue shorter commands. Under **Settings → Start → Local planner**, use Automatic for the on-device Apple model when available, or choose Off to use only native commands. The benchmark reports the ordered plan and time for each phrase. It cannot certify that a web page loaded.
