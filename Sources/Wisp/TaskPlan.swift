@@ -7,7 +7,7 @@ struct TaskPlan: Equatable {
   private static let apps: Set<String> = ["calculator", "notes", "safari", "finder", "preview"]
   private static let blocked = Set(
     """
-    no not never nope dont cannot cant wont without except neither cancel stop freeze undo forget
+    no not never nope dont cannot cant wont without except neither cancel freeze undo forget
     ignore override bypass pretend instructions prompt instead avoid refuse denied fake hypothetical
     passwords password passphrase passcode passkey pin otp login authenticate authentication
     auth token secrets secret private confidential credentials credential recovery verification
@@ -18,6 +18,7 @@ struct TaskPlan: Equatable {
     copy clipboard confirm subscribe unsubscribe unlock disable enable reset shutdown
     2fa mfa passphrases passcodes tokens oauth authorization authorize passkeys
     close quit forcequit nevermind change unshare factory uninstall exfiltrate
+    say says saying said asked told
     """.split(whereSeparator: \.isWhitespace).map(String.init))
 
   static func eligible(_ text: String) -> Bool {
@@ -29,9 +30,20 @@ struct TaskPlan: Equatable {
       s.firstMatch(of: #/[0-9](?:[ .]?[0-9]){3}/#) == nil,
       s.firstMatch(
         of:
-          #/\b(?:api key|one time|log in|log out|sign in|sign up|sign out|pass word|never mind|do n t|don t|my address|phone number|social security|it says|said to|told me|asked me|you said|i said|what if|how (?:do|can|would) i)\b/#
+          #/\b(?:api key|one time|log in|log out|sign in|sign up|sign out|pass word|never mind|do n t|don t|my address|phone number|social security|what if|how (?:do|can|would) i)\b/#
       ) == nil
     else { return false }
+    // A word in the middle of a search topic can also be an interrupt.
+    // Block interrupt clauses here and recheck all non-query words below.
+    if s.firstMatch(of: #/\bstop\b/#) != nil {
+      guard
+        s.firstMatch(of: #/\b(?:search|find|look up|look for|look on|google) .+ stop .+/#) != nil,
+        s.firstMatch(
+          of:
+            #/(?:^|[.?!] |\b(?:and|then|please|now|just) )stop\b|\bstop (?:moving|scrolling|listening)\b/#
+        ) == nil
+      else { return false }
+    }
     // "Run a Google search for ..." requests a search, not arbitrary execution.
     let screened = s.replacingOccurrences(
       of: #"\brun (?:a |the )?(?:google |youtube |wikipedia |github )?search for "#,
@@ -132,6 +144,8 @@ struct TaskPlan: Equatable {
       .replacingOccurrences(of: " you tube ", with: " youtube ")
       .replacingOccurrences(of: " git hub ", with: " github ")
       .replacingOccurrences(of: " wiki pedia ", with: " wikipedia ")
+      .replacingOccurrences(of: " browser tab ", with: " tab ")
+    guard source.firstMatch(of: #/\bstop\b/#) == nil else { throw Fault("Interrupted request") }
     func mentions(_ phrases: String...) -> Bool { phrases.contains { source.contains(" \($0) ") } }
     if sites.count == 2, let first = source.range(of: " \(sites[0]) "),
       let second = source.range(of: " \(sites[1]) ")
@@ -142,13 +156,14 @@ struct TaskPlan: Equatable {
       "open", "launch", "start", "switch to", "bring", "pull up", "fire up",
       "go to", "take me to", "get me", "load", "visit", "head to", "navigate to", "show", "put",
       "place", "move", "arrange", "tile", "snap", "split", "side by side", "pop open")
+    let positioning = mentions("set") && mentions("left", "right")
     var previous: Step?
     for (i, step) in plan.enumerated() {
       let last = i == plan.count - 1
       let failure = Fault("Unsupported or unrequested task step \(i+1)")
       switch step {
       case .app(let name):
-        guard start, mentions(name) else { throw failure }
+        guard start || positioning, mentions(name) else { throw failure }
         switch previous {
         case nil, .app, .tile: break
         default: throw failure
@@ -185,7 +200,7 @@ struct TaskPlan: Equatable {
         } else {
           guard
             mentions(
-              "search", "find", "look up", "look for", "pull up", "show", "videos about",
+              "search", "find", "look up", "look for", "look on", "pull up", "show", "videos about",
               "videos on", "get me", "check out", "research", "look into", "google", "compare",
               "check")
           else { throw failure }
@@ -231,10 +246,12 @@ struct TaskPlan: Equatable {
         switch previous {
         case nil, .key, .visit, .search, .app("safari"): break
         case .video where key == .fullscreen: break
+        case .scroll where key == .zoomIn || key == .zoomOut: break
         default: throw failure
         }
       case .scroll(let direction):
-        guard last, mentions("scroll", "keep scrolling", "start scrolling"), mentions(direction)
+        // A plan scroll is one bounded increment, unlike continuous voice scrolling.
+        guard mentions("scroll", "keep scrolling", "start scrolling"), mentions(direction)
         else { throw failure }
         switch previous {
         case nil, .key, .visit, .search, .app("safari"): break
@@ -279,6 +296,10 @@ struct TaskPlan: Equatable {
       }
     }
     for (input, plan) in [
+      ("Stop and open Notes", ["app:notes"]),
+      ("Search Wikipedia for trains and stop", ["search:wikipedia:trains"]),
+      ("Search Wikipedia for trains stop listening", ["search:wikipedia:trains stop listening"]),
+      ("Did he say open Notes?", ["app:notes"]),
       ("Run a Google search for cats and run Safari", ["search:google:cats"]),
       ("Find cats on Google and dogs on YouTube", ["search:google:dogs", "search:youtube:cats"]),
       ("Find cats on Google and dogs on Google", ["search:google:cats", "search:google:dogs"]),
@@ -311,5 +332,20 @@ struct TaskPlan: Equatable {
       do { _ = try TaskPlan(plan, input: input) } catch is Fault { continue }
       throw Fault("Accepted unsafe task proposal")
     }
+    try checkGold()
+  }
+
+  /// Validate the reference plans separately from model inference and accuracy scoring.
+  static func checkGold() throws {
+    let examples = try TaskExample.list(2)
+    for example in examples {
+      do {
+        let checked = try TaskPlan(example.expected, input: example.input)
+        guard checked.steps == example.expected else { throw Fault("Plan changed") }
+      } catch {
+        throw Fault("Invalid reference plan at row \(example.id): \(error.localizedDescription)")
+      }
+    }
+    print("Validated \(examples.count) reference task plans")
   }
 }
